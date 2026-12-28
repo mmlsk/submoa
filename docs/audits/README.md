@@ -1,0 +1,18 @@
+# Audit reports
+
+Dated reasoning trail behind SubMOA's design decisions. Each report
+is a snapshot of what was known and decided on its date; later
+reports supersede earlier ones where they conflict. The 2026-12-15
+full-data audit lives at the repo root (`AUDIT-2026-12-15.md`).
+
+| Date | Report | Outcome |
+|---|---|---|
+| 2026-12-24 | `unc-trader-sweep-bos-fvg-fib-audit-2026-12-24.md` | Golden pocket = rarity filter; became shadow G |
+| 2026-12-25 | `vibe-trading-sniper-audit-2026-12-25.md` | Borrowed data-quality flag + premium R; shadow I reserved |
+| 2026-12-25 | `free-trading-apis-opentape-audit-2026-12-25.md` | Do not adopt (crypto-only) |
+| 2026-12-25 | `quant-science-uncorrelated-returns-audit-2026-12-25.md` | Cluster exposure reasoning; shadow H |
+| 2026-12-26 | `openbar-sniper-audit-2026-12-26.md` | Do not adopt; borrowed Sina comparison + Pine parity audit |
+| 2026-12-26 | `sniper-pine-parity-audit-2026-12-26.md` | Python/Pine divergences; alignment deferred, never retro-apply |
+| 2026-12-26 | `outlier-threads-sniper-audit-2026-12-26.md` | Pulse participation became shadow J |
+| 2026-12-26 | `desk2quant-free-data-sniper-audit-2026-12-26.md` | No new live inputs; borrowed Treasury rate, provenance, IV skew recording |
+| 2026-12-28 | `sniper-full-project-audit-2026-12-28.md` | GO verdict; 13 freeze-safe bugs fixed before F/G/H/J go-live |
