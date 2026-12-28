@@ -3,8 +3,9 @@
 Guidance for AI agents (and humans) modifying this repository.
 SubMOA is an original confluence-score signal scanner being
 forward-tested on free data. Research only, not financial advice,
-no performance claim. Read `docs/architecture.md` first, then
-`docs/dashboard.md` for the display-layer contract.
+no performance claim. Read `docs/architecture.md` first, `docs/dashboard.md` for the
+display-layer contract, and `docs/workflow.md` for how work syncs
+across environments (one repo, one live runtime, many workbenches).
 
 ## The one thing that matters most
 
