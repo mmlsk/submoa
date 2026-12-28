@@ -1,6 +1,6 @@
-# Sniper Rebuild — original confluence-score indicator prototype
+# SubMOA — original confluence-score signal scanner
 
-An independent, educational recreation of the *concept* behind confluence-score
+SubMOA (formerly Sniper Rebuild) is an independent, educational recreation of the *concept* behind confluence-score
 day-trading indicators (session VWAP, opening-range breakout, market structure,
 liquidity sweeps, FVGs, supply/demand zones, volume profile, prior-day levels,
 a transparent 0–13 confluence score, and BUY CALL / BUY PUT labels with entry/SL/TP1–3).

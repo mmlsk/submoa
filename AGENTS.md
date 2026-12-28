@@ -1,0 +1,109 @@
+# AGENTS.md — working on SubMOA
+
+Guidance for AI agents (and humans) modifying this repository.
+SubMOA is an original confluence-score signal scanner being
+forward-tested on free data. Research only, not financial advice,
+no performance claim. Read `docs/architecture.md` first, then
+`docs/dashboard.md` for the display-layer contract.
+
+## The one thing that matters most
+
+This project is a **forward test with an immutable ledger**. The
+scientific value is that signals were recorded live, before outcomes
+were known, under frozen rules. Any change that rewrites history,
+tunes on the judging data, or quietly alters signal generation
+destroys that value. When in doubt, annotate alongside — never
+modify in place.
+
+## Invariants — do not break these
+
+1. **Ledger integrity.** Forward signals are never deleted,
+   backfilled, or reclassified by later logic. Backfill and forward
+   records never pool. Past rows keep the annotations computed at
+   recording time.
+2. **Annotation, never suppression.** Shadows, gates and quality
+   flags annotate alongside the untouched main ledger. Nothing
+   blocks recording a signal. A failure in any annotation degrades
+   to `unknown` with a reason — never a silent "no", never an
+   aborted scan pass. Unknown ≠ no, everywhere.
+3. **No lookahead.** Completed bars only, confirmed pivots,
+   completed higher-timeframe bars, prior-session joins for IV
+   rank / options flow / Treasury rate / GEX open interest.
+4. **No tuning on judging data.** Hypotheses are shadow-tested
+   out-of-sample from a stated start date, judged grouped by
+   day/cluster. Cumulative filtered totals are never labelled
+   out-of-sample. Retrospective frequency is not a result.
+5. **Signal generation changes are versioned and prospective.**
+   Score weights, thresholds, gates and outcome rules change only
+   with an explicit decision, a new definition version string, and
+   effect from a future session — never retro-applied. As of
+   2026-12-28 signal generation is **frozen** while shadows F/G/H/J
+   and premium R accumulate their first readings.
+6. **Honest labelling.** Stale, degraded, estimated and unknown
+   states are first-class outputs. Premium R is a model estimate
+   (buy at ask, Black-Scholes exit at entry IV, minus half spread;
+   excludes markup/fees/FX/IV change) and renders as unknown, not
+   zero, when no timely snapshot exists. Prior-session data is
+   never labelled live.
+7. **Free data, labelled substitutions.** Prefer free sources.
+   Respect rate limits; stop on 429/quota responses rather than
+   routing around them.
+8. **No secrets in the repo.** API keys come from the environment /
+   secure store only. Databases, state JSON and ledger data are
+   gitignored runtime state, not source.
+
+## Map
+
+| File | Role |
+|---|---|
+| `scanner.py` | Core scoring (13 components), trade plans, outcome simulation. Canonical logic |
+| `live_forward.py` | Scan pass: fetch → quality → scan → record → resolve → export. Flock-serialised, idempotent |
+| `break_retest.py` `gex_shadow.py` `retrace_fvg.py` `cluster_exposure.py` `pulse_participation.py` | Shadows E/F/G/H/J |
+| `premium.py` `premium_r.py` | Shadow D gate; premium-adjusted parallel R |
+| `iv_history.py` `mboum_iv.py` | Daily ATM IV, record-only skew/term, IV-rank snapshots |
+| `data_quality.py` `provenance.py` `treasury_rate.py` | Quality flags, provenance manifest, risk-free rate |
+| `sina_compare.py` | Bar-source comparison, diagnostic only, feeds nothing |
+| `alert_card.py` | Cluster-collapsed alert card renderer |
+| `sniper_rebuild.pine` | TradingView Pine v6 mirror — structural port, not behavioural clone, not compiler-verified |
+| `test_*.py` | unittest suite |
+| `docs/` | Architecture blueprint, dashboard contract |
+
+Runtime state (not in repo): `forward_ledger.db`, `iv_history.db`,
+`sina_compare.db`, `sniper_state.json`. Scheduling and the live
+dashboard are hosted outside this repo; see `docs/`.
+
+## Working rules
+
+- **Stdlib only.** No new dependencies without a strong reason;
+  the scanner must run anywhere Python 3.11+ runs.
+- **Run the tests** before and after any change:
+  `python3 -m unittest discover -p 'test_*.py'`
+  Add tests for new behaviour, especially edge cases: 0DTE expiry,
+  early-close sessions, missing history, annotation failure,
+  rerun idempotency.
+- **Verify wiring, not just code.** A module plus passing tests is
+  not a live effect. Trace the live path in `live_forward.py` and
+  confirm the scan pass actually calls your change.
+- **Error isolation.** One symbol's failure never kills the pass;
+  one annotation's failure never loses the signal or its alert.
+- **Definition versions.** New or changed shadow/gate definitions
+  carry a version string (e.g. `pulse_j_v1_2026-12-27`) stored with
+  each annotation.
+- **Outcome rules are settled:** same-bar TP/SL tie = SL wins;
+  gap-through-stop fills at the bar open; entry at signal-bar close
+  (known residual optimism); R is underlying-price R before options
+  costs. Do not "fix" these without a versioned decision.
+- **Known flaws, documented, not bugs to silently patch:** score
+  component inflation (~half the 13 points near-constant), no
+  measurable edge at the 9.0 threshold in the 2026-12-15 audit,
+  Python/Pine divergences (BOS/MSS persistence, chop gate,
+  volume-profile binning, zone lifetime). See `AUDIT-2026-12-15.md`
+  and `docs/architecture.md` §8–9.
+
+## Evidence status (2026-12-24 close)
+
+182 forward signals, 54.4% TP1, +0.117R expectancy, PF 1.256,
++21.357R before options costs; backfill −0.20R/155 separate. Two
+correlated trend days dominate; profitability unestablished. Do not
+present the logic, or any shadow's reading, as profitable or
+finished.
