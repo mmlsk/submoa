@@ -1,0 +1,683 @@
+//@version=6
+// ============================================================================
+// Sniper Rebuild — original confluence-score day-trading indicator
+// ============================================================================
+// Independent educational prototype inspired by public descriptions of
+// confluence-score indicators (session VWAP, opening-range breakout, market
+// structure, liquidity sweeps, fair-value gaps, supply/demand zones, volume
+// profile, prior-day levels). Written from scratch; no proprietary code.
+//
+// HOW IT WORKS
+//   Every bar close, a bullish (CALL) and bearish (PUT) score are computed
+//   from the same 13 named components (maxima sum to 13), mirroring the
+//   seller's public feature list (VWAP, volume profile, structure, liquidity
+//   pools/sweeps, FVG, ORB, OP, PDH/PDL, supply/demand, momentum flips,
+//   BOS/MSS, EMA 9/20 cross as ONE condition, HTF/MTF bias):
+//     Structure 1.5 | BOS/MSS 1.0 | EMA cross 0.5 | VWAP 1.5 | ORB 1.0
+//     Momentum flip 1.5 | Liquidity sweep 1.5 | FVG 1.0 | Supply/demand 1.0
+//     Volume profile 0.75 | PDH/PDL 0.75 | Open Price 0.5 | HTF/MTF 0.5
+//   Weights are this prototype's own design, not the seller's internals.
+//   The higher side is the direction (dashboard: CALL Score x/13, PUT Score
+//   x/13, Best Score). A signal fires only if that score is >= Min Score,
+//   beats the other side by >= 0.75, passes the regime/chop filter and the
+//   min risk:reward filter, and the 15-minute throttle has elapsed.
+//   SIGNAL ENGINE: CONFIRMED ONLY by default (bar-close signals).
+//   Entry = signal-bar close. Stop = beyond structure/sweep, clamped to
+//   [0.5, 1.6] x ATR. TP1/2/3 = deduplicated structural levels (ORB, PDH/PDL,
+//   POC/VAH/VAL, VWAP bands, swings, zone edges) with ATR-multiple fallback.
+//
+// NON-REPAINTING BY DESIGN
+//   * Signals evaluate only on confirmed bar close (barstate.isconfirmed).
+//   * Pivots use ta.pivothigh/low with equal left/right length, so a swing
+//     is only known `pivotLen` bars after it prints — never acted on early.
+//   * PDH/PDL use the standard request.security(..., high[1], lookahead_on)
+//     pattern for the *prior* completed day.
+//   * VWAP / volume profile accumulate causally within the session.
+//   Labels for pivots are drawn back at the pivot bar for readability; the
+//   information was not available then, which is exactly why signals never
+//   depend on an unconfirmed pivot.
+//
+// EDUCATIONAL ONLY — not financial advice, no performance claim. Options
+// (calls/puts) can expire worthless; a score is a confluence summary, not a
+// probability. Validate on your own data before risking capital.
+// ============================================================================
+
+indicator("Sniper Rebuild — Confluence Score (educational)", shorttitle="Sniper Rebuild", overlay=true, max_labels_count=500, max_lines_count=500, max_boxes_count=500)
+
+// ---------------------------------------------------------------- inputs ---
+grpSig   = "Signal"
+minScore = input.float(9.0, "Min confluence score (0-13)", minval=0.0, maxval=13.0, step=0.25, group=grpSig)
+minRR    = input.float(0.8, "Min RR to TP1", minval=0.1, step=0.1, group=grpSig)
+throttleMins = input.int(15, "Throttle (min minutes between signals)", minval=0, group=grpSig)
+confirmedOnly = input.bool(true, "Confirmed only (bar-close signals)", group=grpSig)
+useChop  = input.bool(true, "Regime/chop filter (ADX + efficiency ratio)", group=grpSig)
+adxThresh = input.float(18.0, "Chop: ADX below", minval=0.0, group=grpSig)
+erThresh  = input.float(0.15, "Chop: efficiency ratio below", minval=0.0, maxval=1.0, step=0.01, group=grpSig)
+
+grpSess  = "Session / ORB"
+sess     = input.session("0930-1600", "Regular session", group=grpSess)
+tz       = input.string("America/New_York", "Session timezone", group=grpSess)
+orbMins  = input.int(15, "Opening range (minutes)", minval=1, group=grpSess)
+
+grpInd   = "Indicators"
+pivotLen = input.int(3, "Pivot length (left = right, confirmed)", minval=1, group=grpInd)
+emaFastLen = input.int(9, "EMA fast", minval=1, group=grpInd)
+emaSlowLen = input.int(20, "EMA slow (9/20 cross = one condition)", minval=1, group=grpInd)
+rsiLen   = input.int(14, "RSI length", minval=1, group=grpInd)
+atrLen   = input.int(14, "ATR length", minval=1, group=grpInd)
+vpBinsNote = input.bool(true, "Show volume-profile POC/VAH/VAL", group=grpInd)
+
+grpVis   = "Display"
+showStruct = input.bool(true, "Structure labels (HH/HL/LH/LL, BOS/MSS)", group=grpVis)
+showZones  = input.bool(true, "FVG + supply/demand zones", group=grpVis)
+showSweeps = input.bool(true, "Liquidity sweep labels (BSL/SSL)", group=grpVis)
+showDash   = input.bool(true, "Dashboard", group=grpVis)
+bullCol = input.color(color.new(#26a69a, 0), "Bullish", group=grpVis)
+bearCol = input.color(color.new(#ef5350, 0), "Bearish", group=grpVis)
+
+// ------------------------------------------------------------- session -----
+bool inSession = not na(time(timeframe.period, sess, tz))
+var bool prevInSession = false
+bool sessionStart = inSession and not prevInSession
+prevInSession := inSession
+
+int minsNow = hour(time, tz) * 60 + minute(time, tz)
+int sessOpenMins = int(str.tonumber(str.substring(sess, 0, 2))) * 60 + int(str.tonumber(str.substring(sess, 2, 4)))
+bool inOrbWindow = inSession and minsNow >= sessOpenMins and minsNow < sessOpenMins + orbMins
+
+// ------------------------------------------------------------ indicators ---
+float emaFast = ta.ema(close, emaFastLen)
+float emaSlow = ta.ema(close, emaSlowLen)
+float rsiVal = ta.rsi(close, rsiLen)
+[macdLine, macdSignal, macdHist] = ta.macd(close, 12, 26, 9)
+float atrVal = ta.atr(atrLen)
+[diPlus, diMinus, adxVal] = ta.dmi(14, 14)
+float effRatio = math.abs(close - close[20]) / math.max(math.sum(math.abs(close - close[1]), 20), syminfo.mintick)
+
+// Session VWAP + 1 stdev bands, accumulated causally (reset each session).
+var float cumPV = 0.0
+var float cumPV2 = 0.0
+var float cumV = 0.0
+if sessionStart
+    cumPV := 0.0
+    cumPV2 := 0.0
+    cumV := 0.0
+if inSession
+    float tp = hlc3
+    float vol = nz(volume, 1.0)
+    cumPV += tp * vol
+    cumPV2 += tp * tp * vol
+    cumV += vol
+float vwapVal = cumV > 0 ? cumPV / cumV : na
+float vwapVar = cumV > 0 ? math.max(cumPV2 / cumV - vwapVal * vwapVal, 0.0) : na
+float vwapSd = math.sqrt(vwapVar)
+float vwapUpper = vwapVal + vwapSd
+float vwapLower = vwapVal - vwapSd
+float vwapDistAtr = na(atrVal) or atrVal == 0 ? 0.0 : math.abs(close - vwapVal) / atrVal
+
+// Opening range.
+var float orbHigh = na
+var float orbLow = na
+if sessionStart
+    orbHigh := na
+    orbLow := na
+if inOrbWindow
+    orbHigh := na(orbHigh) ? high : math.max(orbHigh, high)
+    orbLow := na(orbLow) ? low : math.min(orbLow, low)
+bool orbDone = inSession and minsNow >= sessOpenMins + orbMins and not na(orbHigh)
+
+// Prior-day high/low (prior completed day; standard non-repaint pattern).
+float pdh = request.security(syminfo.tickerid, "D", high[1], lookahead=barmerge.lookahead_on)
+float pdl = request.security(syminfo.tickerid, "D", low[1], lookahead=barmerge.lookahead_on)
+
+// Open Price (OP): close of the first 1m candle of the session. On coarser
+// chart timeframes the first bar's close is the approximation. Prior-day OP
+// is kept as a magnet level.
+var float opPrice = na
+var float priorOpPrice = na
+if sessionStart
+    priorOpPrice := opPrice
+    opPrice := na
+if inSession and minsNow == sessOpenMins
+    opPrice := close
+
+// HTF/MTF bias from COMPLETED 15m and 1H bars only ([1] inside security,
+// lookahead off) so the bias never repaints intrabar.
+float htf15Close = request.security(syminfo.tickerid, "15", close[1])
+float htf15Ema = request.security(syminfo.tickerid, "15", ta.ema(close, 20)[1])
+float htf60Close = request.security(syminfo.tickerid, "60", close[1])
+float htf60Ema = request.security(syminfo.tickerid, "60", ta.ema(close, 20)[1])
+int bias15 = na(htf15Close) or na(htf15Ema) ? 0 : htf15Close > htf15Ema ? 1 : -1
+int bias60 = na(htf60Close) or na(htf60Ema) ? 0 : htf60Close > htf60Ema ? 1 : -1
+
+// ------------------------------------------- volume profile (approx.) ------
+// Fixed-width price bins anchored at the session open; each bar's volume is
+// spread across the bins its range spans. POC + 70% value area recomputed
+// causally each bar. Approximation: true profile needs tick/lower-TF data.
+var array<float> vpVols = array.new_float()
+var int vpOffset = 0
+var float vpAnchor = na
+var float vpBinWidth = na
+if sessionStart
+    array.clear(vpVols)
+    vpOffset := 0
+    vpAnchor := open
+    vpBinWidth := math.max(nz(atrVal, high - low) * 0.25, syminfo.mintick)
+if inSession and not na(vpAnchor) and vpBinWidth > 0
+    int binLo = int(math.floor((low - vpAnchor) / vpBinWidth))
+    int binHi = int(math.floor((high - vpAnchor) / vpBinWidth))
+    if binHi - binLo > 40
+        binHi := binLo + 40
+    if array.size(vpVols) == 0
+        vpOffset := binLo
+        array.push(vpVols, 0.0)
+    while binLo < vpOffset and array.size(vpVols) < 500
+        array.unshift(vpVols, 0.0)
+        vpOffset -= 1
+    while binHi >= vpOffset + array.size(vpVols) and array.size(vpVols) < 500
+        array.push(vpVols, 0.0)
+    float share = nz(volume, 1.0) / (binHi - binLo + 1)
+    for b = binLo to binHi
+        int idx = b - vpOffset
+        if idx >= 0 and idx < array.size(vpVols)
+            array.set(vpVols, idx, array.get(vpVols, idx) + share)
+
+float poc = na
+float vah = na
+float val = na
+if array.size(vpVols) > 0 and not na(vpAnchor)
+    int pocIdx = 0
+    float pocVol = -1.0
+    float totalVol = 0.0
+    for i = 0 to array.size(vpVols) - 1
+        float v = array.get(vpVols, i)
+        totalVol += v
+        if v > pocVol
+            pocVol := v
+            pocIdx := i
+    int loIdx = pocIdx
+    int hiIdx = pocIdx
+    float covered = pocVol
+    while covered < 0.70 * totalVol and (loIdx > 0 or hiIdx < array.size(vpVols) - 1)
+        float below = loIdx > 0 ? array.get(vpVols, loIdx - 1) : -1.0
+        float above = hiIdx < array.size(vpVols) - 1 ? array.get(vpVols, hiIdx + 1) : -1.0
+        if above >= below
+            hiIdx += 1
+            covered += array.get(vpVols, hiIdx)
+        else
+            loIdx -= 1
+            covered += array.get(vpVols, loIdx)
+    poc := vpAnchor + (vpOffset + pocIdx + 0.5) * vpBinWidth
+    vah := vpAnchor + (vpOffset + hiIdx + 1) * vpBinWidth
+    val := vpAnchor + (vpOffset + loIdx) * vpBinWidth
+
+// ------------------------------------------------- structure / sweeps ------
+// Sweeps are tested against swings confirmed BEFORE this bar, then pivots
+// confirmed on this bar are ingested. That ordering is what keeps the logic
+// causal.
+var float swingHigh = na
+var float prevSwingHigh = na
+var float swingLow = na
+var float prevSwingLow = na
+var int structTrend = 0  // 1 = HH/HL regime, -1 = LH/LL regime
+var array<float> swingHighsArr = array.new_float()
+var array<float> swingLowsArr = array.new_float()
+var string lastSweepTxt = "none"
+var int lastBosUpBar = -100000
+var int lastBosDnBar = -100000
+var int lastEmaCrossUpBar = -100000
+var int lastEmaCrossDnBar = -100000
+if ta.crossover(emaFast, emaSlow)
+    lastEmaCrossUpBar := bar_index
+if ta.crossunder(emaFast, emaSlow)
+    lastEmaCrossDnBar := bar_index
+
+bool sweepSSL = not na(swingLow) and low < swingLow and close > swingLow
+bool sweepBSL = not na(swingHigh) and high > swingHigh and close < swingHigh
+var int lastSweepSSLBar = -100000
+var int lastSweepBSLBar = -100000
+if sweepSSL
+    lastSweepSSLBar := bar_index
+    lastSweepTxt := "SSL @ " + str.tostring(swingLow, format.mintick)
+    if showSweeps
+        label.new(bar_index, low, "SSL sweep", style=label.style_label_up, color=color.new(bullCol, 30), textcolor=color.white, size=size.tiny)
+if sweepBSL
+    lastSweepBSLBar := bar_index
+    lastSweepTxt := "BSL @ " + str.tostring(swingHigh, format.mintick)
+    if showSweeps
+        label.new(bar_index, high, "BSL sweep", style=label.style_label_down, color=color.new(bearCol, 30), textcolor=color.white, size=size.tiny)
+bool recentSSL = bar_index - lastSweepSSLBar <= 3
+bool recentBSL = bar_index - lastSweepBSLBar <= 3
+
+float ph = ta.pivothigh(high, pivotLen, pivotLen)
+float pl = ta.pivotlow(low, pivotLen, pivotLen)
+bool hh = false
+bool hl = false
+bool lh = false
+bool ll = false
+if not na(ph)
+    hh := not na(swingHigh) and ph > swingHigh
+    lh := not na(swingHigh) and ph < swingHigh
+    if showStruct and (hh or lh)
+        label.new(bar_index - pivotLen, ph, hh ? "HH" : "LH", style=label.style_label_down, color=color.new(color.gray, 40), textcolor=color.white, size=size.tiny)
+    prevSwingHigh := swingHigh
+    swingHigh := ph
+    array.push(swingHighsArr, ph)
+    if array.size(swingHighsArr) > 20
+        array.shift(swingHighsArr)
+if not na(pl)
+    hl := not na(swingLow) and pl > swingLow
+    ll := not na(swingLow) and pl < swingLow
+    if showStruct and (hl or ll)
+        label.new(bar_index - pivotLen, pl, hl ? "HL" : "LL", style=label.style_label_up, color=color.new(color.gray, 40), textcolor=color.white, size=size.tiny)
+    prevSwingLow := swingLow
+    swingLow := pl
+    array.push(swingLowsArr, pl)
+    if array.size(swingLowsArr) > 20
+        array.shift(swingLowsArr)
+// Persistent structure state from the last two confirmed swings each side.
+bool stateHH = not na(swingHigh) and not na(prevSwingHigh) and swingHigh > prevSwingHigh
+bool stateHL = not na(swingLow) and not na(prevSwingLow) and swingLow > prevSwingLow
+bool stateLH = not na(swingHigh) and not na(prevSwingHigh) and swingHigh < prevSwingHigh
+bool stateLL = not na(swingLow) and not na(prevSwingLow) and swingLow < prevSwingLow
+if stateHH and stateHL
+    structTrend := 1
+if stateLH and stateLL
+    structTrend := -1
+
+bool bosUp = not na(swingHigh) and ta.crossover(close, swingHigh)
+bool bosDn = not na(swingLow) and ta.crossunder(close, swingLow)
+if bosUp
+    lastBosUpBar := bar_index
+if bosDn
+    lastBosDnBar := bar_index
+// Liquidity pools: unswept confirmed swings beyond price.
+int liqBsl = 0
+int liqSsl = 0
+if array.size(swingHighsArr) > 0
+    for i = 0 to array.size(swingHighsArr) - 1
+        if array.get(swingHighsArr, i) > close
+            liqBsl += 1
+if array.size(swingLowsArr) > 0
+    for i = 0 to array.size(swingLowsArr) - 1
+        if array.get(swingLowsArr, i) < close
+            liqSsl += 1
+if showStruct and bosUp
+    label.new(bar_index, swingHigh, structTrend == -1 ? "MSS" : "BOS", style=label.style_label_down, color=color.new(bullCol, 20), textcolor=color.white, size=size.tiny)
+if showStruct and bosDn
+    label.new(bar_index, swingLow, structTrend == 1 ? "MSS" : "BOS", style=label.style_label_up, color=color.new(bearCol, 20), textcolor=color.white, size=size.tiny)
+
+// ------------------------------------------------------- FVG + S/D zones ---
+// kind: 1 bullish FVG, -1 bearish FVG, 2 demand, -2 supply.
+var array<box> zoneBoxes = array.new_box()
+var array<float> zoneTop = array.new_float()
+var array<float> zoneBot = array.new_float()
+var array<int> zoneKind = array.new_int()
+
+f_addZone(int kind, float top, float bot) =>
+    color zc = kind > 0 ? bullCol : bearCol
+    box bx = box.new(bar_index - 2, top, bar_index, bot, border_color=color.new(zc, showZones ? 60 : 100), bgcolor=color.new(zc, showZones ? 88 : 100))
+    array.push(zoneBoxes, bx)
+    array.push(zoneTop, top)
+    array.push(zoneBot, bot)
+    array.push(zoneKind, kind)
+    if array.size(zoneBoxes) > 40
+        box.delete(array.shift(zoneBoxes))
+        array.shift(zoneTop)
+        array.shift(zoneBot)
+        array.shift(zoneKind)
+
+bool bullFvg = low > high[2]
+bool bearFvg = high < low[2]
+if bullFvg
+    f_addZone(1, low, high[2])
+if bearFvg
+    f_addZone(-1, low[2], high)
+// Displacement origin zones: strong body vs ATR, zone = base candle range.
+float body = close - open
+if not na(atrVal) and atrVal > 0 and body > 1.0 * atrVal
+    f_addZone(2, math.max(open[1], close[1]), low[1])
+if not na(atrVal) and atrVal > 0 and body < -1.0 * atrVal
+    f_addZone(-2, high[1], math.min(open[1], close[1]))
+
+// Mitigation + right-edge extension. FVG mitigated when price trades fully
+// through it; S/D mitigated on a close through the far edge.
+if array.size(zoneBoxes) > 0
+    for i = array.size(zoneBoxes) - 1 to 0 by -1
+        int kind = array.get(zoneKind, i)
+        float top = array.get(zoneTop, i)
+        float bot = array.get(zoneBot, i)
+        bool mitigated = kind == 1 ? low <= bot : kind == -1 ? high >= top : kind == 2 ? close < bot : close > top
+        if mitigated
+            box.delete(array.get(zoneBoxes, i))
+            array.remove(zoneBoxes, i)
+            array.remove(zoneTop, i)
+            array.remove(zoneBot, i)
+            array.remove(zoneKind, i)
+        else
+            box.set_right(array.get(zoneBoxes, i), bar_index)
+
+// ------------------------------------------------------------ scoring ------
+// 13 named components, maxima sum to 13. Returns
+// [total, structure, bosMss, emaCross, vwap, orb, momentumFlip, liqSweep,
+//  fvg, supplyDemand, volProfile, pdhPdl, openPrice, htfMtf]
+f_components(int sign) =>
+    bool bothAlign = sign > 0 ? stateHH and stateHL : stateLH and stateLL
+    bool oneAlign = sign > 0 ? stateHH or stateHL : stateLH or stateLL
+    float cStruct = (bothAlign ? 0.9 : oneAlign ? 0.45 : 0.0) + (bothAlign ? 0.6 : 0.0)
+
+    int bosAge = bar_index - (sign > 0 ? lastBosUpBar : lastBosDnBar)
+    float cBos = bosAge == 0 ? 1.0 : bosAge <= 5 ? 0.6 : 0.0
+
+    int emaAge = bar_index - (sign > 0 ? lastEmaCrossUpBar : lastEmaCrossDnBar)
+    float cEma = (sign * (emaFast - emaSlow) > 0 ? 0.35 : 0.0) + (emaAge <= 3 ? 0.15 : 0.0)
+
+    float cVwap = 0.0
+    if sign * (close - vwapVal) > 0
+        cVwap += 0.9
+        if sign * (vwapVal - vwapVal[5]) > 0
+            cVwap += 0.3
+        if vwapDistAtr <= 1.5
+            cVwap += 0.3
+    cVwap := math.min(cVwap, 1.5)
+
+    float cOrb = (orbDone and (sign > 0 ? close > orbHigh : close < orbLow)) ? 1.0 : 0.0
+
+    float cMom = 0.0
+    bool rsiZone = sign > 0 ? rsiVal >= 50 and rsiVal <= 72 : rsiVal >= 28 and rsiVal <= 50
+    bool rsiExt = sign > 0 ? rsiVal > 72 : rsiVal < 28
+    cMom += rsiZone ? 0.5 : rsiExt ? 0.15 : 0.0
+    if sign * macdHist > 0
+        cMom += 0.4
+    if sign * (macdHist - macdHist[1]) > 0
+        cMom += 0.3
+    bool flip = (sign * macdHist > 0 and sign * macdHist[1] <= 0) or (sign > 0 ? ta.crossover(rsiVal, 50) : ta.crossunder(rsiVal, 50))
+    if flip
+        cMom += 0.3
+    cMom := math.min(cMom, 1.5)
+
+    float cLiq = (sign > 0 ? sweepSSL : sweepBSL) ? 1.5 : (sign > 0 ? recentSSL : recentBSL) ? 0.9 : 0.0
+
+    float cFvg = 0.0
+    float cSd = 0.0
+    if array.size(zoneKind) > 0 and not na(atrVal)
+        for i = 0 to array.size(zoneKind) - 1
+            int kind = array.get(zoneKind, i)
+            float top = array.get(zoneTop, i)
+            float bot = array.get(zoneBot, i)
+            bool atZone = sign > 0 ? close >= bot - 0.2 * atrVal and close <= top + 0.5 * atrVal : close <= top + 0.2 * atrVal and close >= bot - 0.5 * atrVal
+            if atZone and sign > 0 and kind == 1
+                cFvg := 1.0
+            if atZone and sign < 0 and kind == -1
+                cFvg := 1.0
+            if atZone and sign > 0 and kind == 2
+                cSd := 1.0
+            if atZone and sign < 0 and kind == -2
+                cSd := 1.0
+
+    float cVp = 0.0
+    if not na(poc)
+        if sign * (close - poc) > 0
+            cVp += 0.45
+        if sign > 0 and not na(val) and close > val
+            cVp += 0.3
+        if sign < 0 and not na(vah) and close < vah
+            cVp += 0.3
+    cVp := math.min(cVp, 0.75)
+
+    float cPd = 0.0
+    float pdLvl = sign > 0 ? pdh : pdl
+    if not na(pdLvl) and not na(atrVal)
+        if sign * (close - pdLvl) > 0
+            cPd := 0.75
+        else if math.abs(close - pdLvl) <= 0.5 * atrVal
+            cPd := 0.35
+
+    float cOp = (not na(opPrice) and sign * (close - opPrice) > 0 ? 0.3 : 0.0) + (not na(priorOpPrice) and sign * (close - priorOpPrice) > 0 ? 0.2 : 0.0)
+    float cHtf = (bias60 == sign ? 0.25 : 0.0) + (bias15 == sign ? 0.25 : 0.0)
+
+    float total = cStruct + cBos + cEma + cVwap + cOrb + cMom + cLiq + cFvg + cSd + cVp + cPd + cOp + cHtf
+    [total, cStruct, cBos, cEma, cVwap, cOrb, cMom, cLiq, cFvg, cSd, cVp, cPd, cOp, cHtf]
+
+[bullScore, bStruct, bBos, bEma, bVwap, bOrb, bMom, bLiq, bFvg, bSd, bVp, bPd, bOp, bHtf] = f_components(1)
+[bearScore, sStruct, sBos, sEma, sVwap, sOrb, sMom, sLiq, sFvg, sSd, sVp, sPd, sOp, sHtf] = f_components(-1)
+bool bullDir = bullScore >= bearScore
+float score = bullDir ? bullScore : bearScore
+int dirSign = bullDir ? 1 : -1
+
+// ------------------------------------------------------- targets / stop ----
+// Structural levels beyond entry, deduplicated within 0.25 ATR, ATR fallback
+// (1.0 / 1.8 / 2.8 x ATR) when structure is absent or absurdly far.
+f_targets(float entry, int sign, array<float> levels, float atr, float risk) =>
+    array<float> cand = array.new_float()
+    if array.size(levels) > 0
+        for i = 0 to array.size(levels) - 1
+            float lv = array.get(levels, i)
+            if not na(lv) and sign * (lv - entry) >= 0.35 * atr and sign * (lv - entry) >= 0.8 * risk
+                array.push(cand, lv)
+    array.sort(cand)
+    array<float> dedup = array.new_float()
+    if array.size(cand) > 0
+        for i = 0 to array.size(cand) - 1
+            float lv = sign > 0 ? array.get(cand, i) : array.get(cand, array.size(cand) - 1 - i)
+            bool dup = false
+            if array.size(dedup) > 0
+                for j = 0 to array.size(dedup) - 1
+                    if math.abs(lv - array.get(dedup, j)) <= 0.25 * atr
+                        dup := true
+            if not dup
+                array.push(dedup, lv)
+    float tp1 = entry + sign * 1.0 * atr
+    float tp2 = entry + sign * 1.8 * atr
+    float tp3 = entry + sign * 2.8 * atr
+    float floorLvl = entry
+    float picked = na
+    // TP1
+    if array.size(dedup) > 0
+        for i = 0 to array.size(dedup) - 1
+            float lv = array.get(dedup, i)
+            if na(picked) and sign * (lv - floorLvl) >= 0.3 * atr and sign * (lv - tp1) <= 0.6 * atr
+                picked := lv
+    if not na(picked)
+        tp1 := picked
+    floorLvl := tp1
+    picked := na
+    if array.size(dedup) > 0
+        for i = 0 to array.size(dedup) - 1
+            float lv = array.get(dedup, i)
+            if na(picked) and sign * (lv - floorLvl) >= 0.3 * atr and sign * (lv - tp2) <= 0.6 * atr
+                picked := lv
+    if not na(picked)
+        tp2 := picked
+    floorLvl := tp2
+    picked := na
+    if array.size(dedup) > 0
+        for i = 0 to array.size(dedup) - 1
+            float lv = array.get(dedup, i)
+            if na(picked) and sign * (lv - floorLvl) >= 0.3 * atr and sign * (lv - tp3) <= 0.6 * atr
+                picked := lv
+    if not na(picked)
+        tp3 := picked
+    if sign * (tp2 - tp1) < 0.3 * atr
+        tp2 := tp1 + sign * 0.5 * atr
+    if sign * (tp3 - tp2) < 0.3 * atr
+        tp3 := tp2 + sign * 0.5 * atr
+    [tp1, tp2, tp3]
+
+f_stop(float entry, int sign, float structLvl, float atr) =>
+    float dist = 1.0 * atr
+    if not na(structLvl)
+        float d = sign * (entry - structLvl) + 0.1 * atr
+        if d >= 0.4 * atr and d <= 1.8 * atr
+            dist := d
+    dist := math.min(math.max(dist, 0.5 * atr), 1.6 * atr)
+    entry - sign * dist
+
+// -------------------------------------------------------------- signals ----
+bool choppy = nz(adxVal, 0.0) < adxThresh and effRatio < erThresh and vwapDistAtr < 0.30
+var int lastSignalTime = na
+bool scoreOk = score >= minScore and math.abs(bullScore - bearScore) >= 0.75
+bool regimeOk = not useChop or not choppy
+bool throttleOk = na(lastSignalTime) or time - lastSignalTime >= throttleMins * 60 * 1000
+bool confirmOk = not confirmedOnly or barstate.isconfirmed
+bool signalRaw = confirmOk and inSession and orbDone and scoreOk and regimeOk and throttleOk and not na(atrVal) and atrVal > 0
+
+// Active plan / Event tracking for the dashboard (SL checked before TP1).
+var int activeDir = 0
+var float activeSL = na
+var float activeTP1 = na
+var string eventTxt = "WAIT"
+if activeDir != 0 and barstate.isconfirmed
+    bool hitSL = activeDir > 0 ? low <= activeSL : high >= activeSL
+    bool hitTP = activeDir > 0 ? high >= activeTP1 : low <= activeTP1
+    if hitSL
+        eventTxt := "SL hit"
+        activeDir := 0
+    else if hitTP
+        eventTxt := "TP1 hit"
+        activeDir := 0
+
+var array<line> planLines = array.new_line()
+bool buyCall = false
+bool buyPut = false
+if signalRaw
+    float entry = close
+    float structStop = dirSign > 0 ? (sweepSSL ? low : swingLow) : (sweepBSL ? high : swingHigh)
+    float stop = f_stop(entry, dirSign, structStop, atrVal)
+    float risk = math.abs(entry - stop)
+    array<float> levels = array.from(orbHigh, orbLow, pdh, pdl, opPrice, priorOpPrice, poc, vah, val, vwapUpper, vwapLower, swingHigh, prevSwingHigh, swingLow, prevSwingLow)
+    if array.size(zoneTop) > 0
+        for i = 0 to array.size(zoneTop) - 1
+            array.push(levels, array.get(zoneTop, i))
+            array.push(levels, array.get(zoneBot, i))
+    [tp1, tp2, tp3] = f_targets(entry, dirSign, levels, atrVal, risk)
+    float rr1 = risk > 0 ? math.abs(tp1 - entry) / risk : 0.0
+    if rr1 >= minRR
+        lastSignalTime := time
+        activeDir := dirSign
+        activeSL := stop
+        activeTP1 := tp1
+        eventTxt := dirSign > 0 ? "SIGNAL CALL" : "SIGNAL PUT"
+        buyCall := dirSign > 0
+        buyPut := dirSign < 0
+        string dirTxt = dirSign > 0 ? "BUY CALL" : "BUY PUT"
+        color sigCol = dirSign > 0 ? bullCol : bearCol
+        string txt = dirTxt + "\nScore " + str.tostring(score, "#.#") + "/13" + "\nEntry " + str.tostring(entry, format.mintick) + "\nSL " + str.tostring(stop, format.mintick) + "\nTP1 " + str.tostring(tp1, format.mintick) + "\nTP2 " + str.tostring(tp2, format.mintick) + "\nTP3 " + str.tostring(tp3, format.mintick) + "\nRR " + str.tostring(rr1, "#.##") + "R"
+        label.new(bar_index, dirSign > 0 ? low : high, txt, style=dirSign > 0 ? label.style_label_up : label.style_label_down, color=sigCol, textcolor=color.white, size=size.small, textalign=text.align_left)
+        // Plan lines (entry/SL/TPs projected 20 bars), capped with cleanup.
+        array.push(planLines, line.new(bar_index, entry, bar_index + 20, entry, color=color.new(sigCol, 0), style=line.style_solid))
+        array.push(planLines, line.new(bar_index, stop, bar_index + 20, stop, color=color.new(color.red, 0), style=line.style_dashed))
+        array.push(planLines, line.new(bar_index, tp1, bar_index + 20, tp1, color=color.new(sigCol, 30), style=line.style_dashed))
+        array.push(planLines, line.new(bar_index, tp2, bar_index + 20, tp2, color=color.new(sigCol, 50), style=line.style_dashed))
+        array.push(planLines, line.new(bar_index, tp3, bar_index + 20, tp3, color=color.new(sigCol, 70), style=line.style_dashed))
+        while array.size(planLines) > 60
+            line.delete(array.shift(planLines))
+        // JSON webhook payload (TradingView alert -> your webhook URL).
+        string json = "{\"symbol\":\"" + syminfo.ticker + "\",\"action\":\"" + (dirSign > 0 ? "BUY_CALL" : "BUY_PUT") + "\",\"score\":" + str.tostring(score, "#.##") + ",\"entry\":" + str.tostring(entry, format.mintick) + ",\"sl\":" + str.tostring(stop, format.mintick) + ",\"tp1\":" + str.tostring(tp1, format.mintick) + ",\"tp2\":" + str.tostring(tp2, format.mintick) + ",\"tp3\":" + str.tostring(tp3, format.mintick) + ",\"rr_tp1\":" + str.tostring(rr1, "#.##") + ",\"timeframe\":\"" + timeframe.period + "\"}"
+        alert(json, alert.freq_once_per_bar_close)
+
+alertcondition(buyCall, title="Sniper Rebuild BUY CALL", message="BUY CALL signal (see chart label for score/entry/SL/TP). Educational only.")
+alertcondition(buyPut, title="Sniper Rebuild BUY PUT", message="BUY PUT signal (see chart label for score/entry/SL/TP). Educational only.")
+
+// ---------------------------------------------------------------- plots ----
+plot(emaFast, "EMA fast", color=color.new(color.blue, 20))
+plot(emaSlow, "EMA slow", color=color.new(color.orange, 20))
+pVwap = plot(inSession ? vwapVal : na, "Session VWAP", color=color.new(color.purple, 0), linewidth=2)
+pVwapUp = plot(inSession ? vwapUpper : na, "VWAP +1sd", color=color.new(color.purple, 60))
+pVwapLo = plot(inSession ? vwapLower : na, "VWAP -1sd", color=color.new(color.purple, 60))
+fill(pVwapUp, pVwapLo, color=color.new(color.purple, 92), title="VWAP band")
+plot(orbDone ? orbHigh : na, "ORB high", color=color.new(color.teal, 30), style=plot.style_stepline)
+plot(orbDone ? orbLow : na, "ORB low", color=color.new(color.teal, 30), style=plot.style_stepline)
+plot(vpBinsNote and inSession ? poc : na, "VP POC", color=color.new(color.yellow, 10), style=plot.style_stepline, linewidth=2)
+plot(vpBinsNote and inSession ? vah : na, "VP VAH", color=color.new(color.yellow, 60), style=plot.style_stepline)
+plot(vpBinsNote and inSession ? val : na, "VP VAL", color=color.new(color.yellow, 60), style=plot.style_stepline)
+plot(inSession ? opPrice : na, "OP (open price)", color=color.new(color.fuchsia, 20), style=plot.style_stepline)
+plot(priorOpPrice, "Prior OP", color=color.new(color.fuchsia, 60), style=plot.style_stepline)
+plot(pdh, "PDH", color=color.new(color.gray, 30), style=plot.style_stepline)
+plot(pdl, "PDL", color=color.new(color.gray, 30), style=plot.style_stepline)
+bgcolor(useChop and choppy and inSession ? color.new(color.gray, 92) : na, title="Chop regime")
+
+// ------------------------------------------------------------ dashboard ----
+// Seller-style rows (CALL/PUT/Best score, Structure, Last Sweep, VWAP bias,
+// HTF bias, Liq Pools, Zones, SIGNAL ENGINE, MTF, Event, Active, Throttle)
+// plus the full 13-component breakdown for the leading direction.
+var table dash = table.new(position.top_right, 2, 32, bgcolor=color.new(color.black, 15), border_width=1)
+if showDash and barstate.islast
+    color dirCol = bullDir ? bullCol : bearCol
+    int bullZones = 0
+    int bearZones = 0
+    if array.size(zoneKind) > 0
+        for i = 0 to array.size(zoneKind) - 1
+            if array.get(zoneKind, i) > 0
+                bullZones += 1
+            else
+                bearZones += 1
+    string structTxt = stateHH and stateHL ? "HH/HL bullish" : stateLH and stateLL ? "LH/LL bearish" : "mixed"
+    string vwapBiasTxt = na(vwapVal) ? "n/a" : close > vwapVal ? "Above VWAP" : "Below VWAP"
+    string htfTxt = bias60 > 0 ? "Bullish" : bias60 < 0 ? "Bearish" : "n/a"
+    string mtfTxt = "1H " + (bias60 > 0 ? "UP" : bias60 < 0 ? "DN" : "-") + " / 15m " + (bias15 > 0 ? "UP" : bias15 < 0 ? "DN" : "-")
+    string activeTxt = activeDir > 0 ? "CALL" : activeDir < 0 ? "PUT" : "NONE"
+    table.cell(dash, 0, 0, "CALL Score", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 0, str.tostring(bullScore, "#.#") + " / 13", text_color=color.white, bgcolor=color.new(bullCol, bullDir ? 0 : 60), text_size=size.small)
+    table.cell(dash, 0, 1, "PUT Score", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 1, str.tostring(bearScore, "#.#") + " / 13", text_color=color.white, bgcolor=color.new(bearCol, bullDir ? 60 : 0), text_size=size.small)
+    table.cell(dash, 0, 2, "Best Score", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 2, str.tostring(score, "#.#") + " (" + (bullDir ? "CALL" : "PUT") + ")", text_color=color.white, bgcolor=score >= minScore ? dirCol : color.new(color.gray, 30), text_size=size.small)
+    table.cell(dash, 0, 3, "Structure", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 3, structTxt, text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 4, "Last Sweep", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 4, lastSweepTxt, text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 5, "VWAP bias", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 5, vwapBiasTxt, text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 6, "HTF bias", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 6, htfTxt, text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 7, "MTF bias", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 7, mtfTxt, text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 8, "Liq Pools", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 8, "BSL " + str.tostring(liqBsl) + " / SSL " + str.tostring(liqSsl), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 9, "Zones", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 9, "Bull " + str.tostring(bullZones) + " / Bear " + str.tostring(bearZones), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 10, "SIGNAL ENGINE", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 10, confirmedOnly ? "CONFIRMED ONLY" : "LIVE (repaint risk)", text_color=color.white, bgcolor=confirmedOnly ? color.new(dirCol, 40) : color.new(color.orange, 20), text_size=size.small)
+    table.cell(dash, 0, 11, "Event", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 11, eventTxt, text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 12, "Active", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 12, activeTxt, text_color=color.white, bgcolor=activeDir != 0 ? dirCol : color.new(color.gray, 30), text_size=size.small)
+    table.cell(dash, 0, 13, "Throttle", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 13, str.tostring(throttleMins) + " min", text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 14, "Regime", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 14, choppy ? "CHOP (filtered)" : "trending/ok", text_color=color.white, bgcolor=choppy ? color.new(color.gray, 30) : color.new(dirCol, 40), text_size=size.small)
+    table.cell(dash, 0, 15, "ADX / ER", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 15, str.tostring(nz(adxVal), "#.#") + " / " + str.tostring(effRatio, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 16, "--- components ---", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 16, bullDir ? "CALL" : "PUT", text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 17, "Structure /1.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 17, str.tostring(bullDir ? bStruct : sStruct, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 18, "BOS/MSS /1", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 18, str.tostring(bullDir ? bBos : sBos, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 19, "EMA 9/20 /0.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 19, str.tostring(bullDir ? bEma : sEma, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 20, "VWAP /1.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 20, str.tostring(bullDir ? bVwap : sVwap, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 21, "ORB /1", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 21, str.tostring(bullDir ? bOrb : sOrb, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 22, "Momentum flip /1.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 22, str.tostring(bullDir ? bMom : sMom, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 23, "Liq sweep /1.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 23, str.tostring(bullDir ? bLiq : sLiq, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 24, "FVG /1", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 24, str.tostring(bullDir ? bFvg : sFvg, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 25, "Supply/demand /1", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 25, str.tostring(bullDir ? bSd : sSd, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 26, "Vol profile /0.75", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 26, str.tostring(bullDir ? bVp : sVp, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 27, "PDH/PDL /0.75", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 27, str.tostring(bullDir ? bPd : sPd, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 28, "Open Price /0.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 28, str.tostring(bullDir ? bOp : sOp, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 29, "HTF/MTF /0.5", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 29, str.tostring(bullDir ? bHtf : sHtf, "#.##"), text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 30, "Min score", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 30, str.tostring(minScore, "#.#") + " / 13", text_color=color.white, text_size=size.small)
+    table.cell(dash, 0, 31, "OP / Prior OP", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 31, str.tostring(opPrice, format.mintick) + " / " + str.tostring(priorOpPrice, format.mintick), text_color=color.white, text_size=size.small)

@@ -1,0 +1,9 @@
+*.db
+*.db.lock
+*.db-wal
+*.db-shm
+sniper_state.json
+last_scan.json
+ledger.csv
+__pycache__/
+*.pyc
