@@ -43,11 +43,13 @@ SOURCE_REGISTRY = {
         "vintage_rule": "Snapshot at signal time only if discovered "
                         "within 20 min of bar close; open interest is "
                         "prior close. Delayed quotes.",
-        "use_scope": "Premium-R snapshot + shadow F GEX snapshot + "
-                     "daily ATM IV and record-only skew/term "
-                     "recording. Annotation/recording "
-                     "only, never a signal input.",
-        "definition_version": "premium_r_treasury_r_v1_2026-12-28",
+        "use_scope": "Premium-R snapshot (Tier-1 Greeks/required-"
+                     "move/parity from 2026-12-30) + shadow F GEX "
+                     "snapshot + daily ATM IV and record-only "
+                     "skew/term + nearest-expiry skew recording. "
+                     "Annotation/recording only, never a signal "
+                     "input.",
+        "definition_version": "premium_r_tier1_v2_2026-12-30",
     },
     "treasury_par_yield": {
         "endpoint": "https://home.treasury.gov/resource-center/"

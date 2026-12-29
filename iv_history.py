@@ -37,6 +37,17 @@ at least 30 recorded sessions and 50 evaluated PUT signals with
 premium R, and only after shadows F/G/H have a first reading and
 the shadow J decision is made. Unknown stays unknown with the
 reason stored; partial rows keep the points that exist.
+
+Tier-1 addition (picked 2026-12-29, recording from the 2026-12-30
+session, definition nearest_skew_v1_2026-12-30): the same moneyness
+skew points are also recorded at the nearest expiry (the tenor
+SubMOA actually trades, 0-7 DTE, where skew is steeper than at
+~30 DTE), from the nearest chain already fetched for the term
+point — no extra Yahoo fetch. Record-only, same status discipline;
+earlier rows keep NULL nearest-skew fields, never backfilled. The
+pre-stated high-skew PUT hypothesis above stays tied to the ~30 DTE
+skew_5pct series; nearest-skew is measurement for a future,
+separately pre-stated question.
 """
 import argparse
 import http.cookiejar
@@ -102,7 +113,12 @@ CREATE TABLE IF NOT EXISTS iv_skew_history (
 );
 """
 SKEW_START_DATE = date(2026, 12, 28)
+NEAREST_SKEW_START_DATE = date(2026, 12, 30)
+NEAREST_SKEW_DEFINITION = "nearest_skew_v1_2026-12-30"
 SKEW_MAX_MONEYNESS_GAP = 0.03  # nearest strike within 3% of target
+NEAREST_SKEW_COLUMNS = ("nearest_put_iv_95", "nearest_call_iv_105",
+                        "nearest_skew_5pct", "nearest_put_iv_90",
+                        "nearest_call_iv_110", "nearest_skew_10pct")
 
 
 def connect(db_path=DEFAULT_DB):
@@ -111,6 +127,15 @@ def connect(db_path=DEFAULT_DB):
     conn.execute("PRAGMA busy_timeout=30000")
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # Tier-1 nearest-expiry skew columns (from 2026-12-30 rows;
+    # earlier rows keep NULL, never backfilled).
+    cols = {r[1] for r in conn.execute(
+        "PRAGMA table_info(iv_skew_history)")}
+    for col in NEAREST_SKEW_COLUMNS:
+        if col not in cols:
+            conn.execute(
+                f"ALTER TABLE iv_skew_history ADD COLUMN {col} REAL")
+    conn.commit()
     return conn
 
 
@@ -253,6 +278,7 @@ def fetch_atm_iv(client, symbol, today=None):
     nearest_exp, nearest_ts = future[0] if future else (None, None)
     nearest_dte = (nearest_exp - today).days if nearest_exp else None
     nearest_atm, term_slope = None, None
+    nearest_skew = {col: None for col in NEAREST_SKEW_COLUMNS}
     if nearest_exp is None or nearest_exp >= exp:
         detail["term"] = {"unknown_reason":
                           "no listed expiry between session day "
@@ -271,7 +297,34 @@ def fetch_atm_iv(client, symbol, today=None):
         else:
             detail["term"] = {"unknown_reason":
                               "no usable ATM IV at nearest expiry"}
-    skew = {**points,
+        # Tier-1: same moneyness skew at the nearest (traded) tenor,
+        # from the chain already fetched. Record-only from the
+        # start session; before it, fields stay None by design.
+        if today >= NEAREST_SKEW_START_DATE:
+            npoints, ndetail = skew_from_chain(nearest_chain,
+                                               float(spot))
+            nearest_skew = {
+                "nearest_put_iv_95": npoints["put_iv_95"],
+                "nearest_call_iv_105": npoints["call_iv_105"],
+                "nearest_skew_5pct": npoints["skew_5pct"],
+                "nearest_put_iv_90": npoints["put_iv_90"],
+                "nearest_call_iv_110": npoints["call_iv_110"],
+                "nearest_skew_10pct": npoints["skew_10pct"],
+            }
+            detail["nearest_skew"] = {
+                "definition": NEAREST_SKEW_DEFINITION,
+                "status": ("ok" if npoints["skew_5pct"] is not None
+                           else "partial" if any(
+                               v is not None for v in
+                               nearest_skew.values())
+                           else "unknown"),
+                "points": ndetail}
+        else:
+            detail["nearest_skew"] = {
+                "definition": NEAREST_SKEW_DEFINITION,
+                "status": "not_started",
+                "starts": NEAREST_SKEW_START_DATE.isoformat()}
+    skew = {**points, **nearest_skew,
             "nearest_expiry_date": nearest_exp.isoformat()
             if nearest_exp else None,
             "nearest_dte": nearest_dte,
@@ -323,8 +376,11 @@ def record_today(symbols=SYMBOLS, db_path=DEFAULT_DB, polite_delay=0.4,
                (session_date,symbol,status,spot,expiry_date,dte,atm_iv,
                 put_iv_95,call_iv_105,skew_5pct,put_iv_90,call_iv_110,
                 skew_10pct,nearest_expiry_date,nearest_dte,
-                nearest_atm_iv,term_slope,detail,recorded_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                nearest_atm_iv,term_slope,detail,recorded_at,
+                nearest_put_iv_95,nearest_call_iv_105,
+                nearest_skew_5pct,nearest_put_iv_90,
+                nearest_call_iv_110,nearest_skew_10pct)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(session_date,symbol) DO UPDATE SET
                  status=excluded.status, spot=excluded.spot,
                  expiry_date=excluded.expiry_date, dte=excluded.dte,
@@ -339,7 +395,13 @@ def record_today(symbols=SYMBOLS, db_path=DEFAULT_DB, polite_delay=0.4,
                  nearest_atm_iv=excluded.nearest_atm_iv,
                  term_slope=excluded.term_slope,
                  detail=excluded.detail,
-                 recorded_at=excluded.recorded_at""",
+                 recorded_at=excluded.recorded_at,
+                 nearest_put_iv_95=excluded.nearest_put_iv_95,
+                 nearest_call_iv_105=excluded.nearest_call_iv_105,
+                 nearest_skew_5pct=excluded.nearest_skew_5pct,
+                 nearest_put_iv_90=excluded.nearest_put_iv_90,
+                 nearest_call_iv_110=excluded.nearest_call_iv_110,
+                 nearest_skew_10pct=excluded.nearest_skew_10pct""",
             (session_date.isoformat(), symbol, status,
              (row or {}).get("spot"), (row or {}).get("expiry_date"),
              (row or {}).get("dte"), (row or {}).get("atm_iv"),
@@ -349,7 +411,13 @@ def record_today(symbols=SYMBOLS, db_path=DEFAULT_DB, polite_delay=0.4,
              skew.get("nearest_expiry_date"), skew.get("nearest_dte"),
              skew.get("nearest_atm_iv"), skew.get("term_slope"),
              json.dumps(detail),
-             datetime.now(timezone.utc).isoformat()))
+             datetime.now(timezone.utc).isoformat(),
+             skew.get("nearest_put_iv_95"),
+             skew.get("nearest_call_iv_105"),
+             skew.get("nearest_skew_5pct"),
+             skew.get("nearest_put_iv_90"),
+             skew.get("nearest_call_iv_110"),
+             skew.get("nearest_skew_10pct")))
         skew_status[symbol] = status
     for symbol in symbols:
         try:
@@ -373,6 +441,8 @@ def record_today(symbols=SYMBOLS, db_path=DEFAULT_DB, polite_delay=0.4,
                                 if k != "skew"}
             recorded[symbol]["skew_5pct"] = row["skew"]["skew_5pct"]
             recorded[symbol]["term_slope"] = row["skew"]["term_slope"]
+            recorded[symbol]["nearest_skew_5pct"] = \
+                row["skew"].get("nearest_skew_5pct")
         except Exception as exc:  # report, never fabricate
             errors[symbol] = f"{type(exc).__name__}: {exc}"
             _store_skew(symbol, error=errors[symbol])

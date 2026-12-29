@@ -302,6 +302,30 @@ premium R, after shadows F/G/H's first reading and the J decision.
 No gate, no score points, no shadow annotation yet; ledger,
 threshold and shadows A–H unchanged.
 
+**Tier-1 measurement upgrade (picked 2026-12-29, from 2026-12-30
+session).** From the options-mathematics study notes
+(`~/workspace/your_files/options-mathematics-study-notes/`).
+Measurement only — signal generation, threshold, shadows and the
+headline premium-R estimate are unchanged; earlier rows keep their
+v1 fields, never backfilled. Definitions
+`premium_r_tier1_v2_2026-12-30` / `nearest_skew_v1_2026-12-30`:
+(1) ok premium snapshots also record entry Greeks
+(delta/gamma/theta/vega), premium % of entry, moneyness, TP1/SL
+distance in premium units, expiry breakeven, required move (price/
+ATR/premium), expected move to expiry, and a put-call parity
+staleness check (ok/degraded/unknown; degraded never suppresses —
+American exercise/dividends can move parity legitimately);
+(2) at outcome, labelled parallel estimates join the headline in
+their own columns: `premium_r_markup_adj` (0.25% XTB markup on buy
+and sell, the standard/maximum from 2026-12-30) and
+`premium_r_iv_minus5` / `premium_r_iv_plus5` (exit IV ∓/± 5 vol
+points); (3) the daily IV job also records the same moneyness skew
+points at the nearest expiry (traded tenor) from the chain already
+fetched for the term point — no extra Yahoo fetch. The pre-stated
+high-skew PUT hypothesis stays tied to the ~30 DTE `skew_5pct`
+series. `premium_stats` reports Tier-1 snapshot/parity counts and
+scenario expectancies beside the headline.
+
 **Shadow J — Pulse participation (2026-12-27, from 2026-12-28 session).**
 From the @7he_reason OUTLIER audit
 (`~/workspace/your_files/strategy-audits/outlier-threads-sniper-audit-2026-12-26.md`):

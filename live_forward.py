@@ -281,7 +281,12 @@ def connect(db_path=DEFAULT_DB):
                      ("shadow_g", "INTEGER"), ("shadow_g_detail", "TEXT"),
                      ("shadow_h", "INTEGER"), ("shadow_h_detail", "TEXT"),
                      ("shadow_j", "INTEGER"), ("shadow_j_detail", "TEXT"),
-                     ("premium_r", "REAL"), ("premium_detail", "TEXT")):
+                     ("premium_r", "REAL"), ("premium_detail", "TEXT"),
+                     # Tier-1 parallel estimates (from 2026-12-30
+                     # snapshots only; earlier rows stay NULL).
+                     ("premium_r_markup_adj", "REAL"),
+                     ("premium_r_iv_minus5", "REAL"),
+                     ("premium_r_iv_plus5", "REAL")):
         if col not in cols:
             conn.execute(f"ALTER TABLE signals ADD COLUMN {col} {typ}")
     # Backfill expiry/DTE for rows recorded before this column existed.
@@ -399,7 +404,10 @@ def attach_premium_snapshots(conn, new_signals, client=None, cache=None,
             snap = premium_r_mod.fetch_snapshot(
                 client, sig["symbol"], sig["direction"], sig["entry"],
                 sig["expiry_date"], signal_ts, cache=cache,
-                rate_info=rate_by_session[session])
+                rate_info=rate_by_session[session],
+                trade_plan={"stop": sig.get("stop"),
+                            "tp1": sig.get("tp1"),
+                            "atr": sig.get("atr")})
             attempted.append(snap)
         sig["premium"] = snap
         conn.execute("UPDATE signals SET premium_detail=? WHERE id=?",
@@ -447,6 +455,9 @@ def premium_stats(conn):
         (PREMIUM_R_START.isoformat(),)).fetchall()
     recorded, unknown, closed_prs, spreads = 0, 0, [], []
     rate_fallbacks = 0
+    tier1_ok = parity_degraded = parity_unknown = 0
+    closed_markup, closed_iv_m5, closed_iv_p5 = [], [], []
+    row_keys = set(rows[0].keys()) if rows else set()
     for row in rows:
         detail = json.loads(row["premium_detail"]) \
             if row["premium_detail"] else None
@@ -456,10 +467,25 @@ def premium_stats(conn):
                 rate_fallbacks += 1
             if detail.get("spread_pct_of_mid") is not None:
                 spreads.append(detail["spread_pct_of_mid"])
+            if detail.get("definition_version") == \
+                    premium_r_mod.DEFINITION_VERSION:
+                tier1_ok += 1
+                if detail.get("parity_status") == "degraded":
+                    parity_degraded += 1
+                elif detail.get("parity_status") != "ok":
+                    parity_unknown += 1
             if row["premium_r"] is not None:
                 closed_prs.append(row["premium_r"])
+            for col, acc in (("premium_r_markup_adj", closed_markup),
+                             ("premium_r_iv_minus5", closed_iv_m5),
+                             ("premium_r_iv_plus5", closed_iv_p5)):
+                if col in row_keys and row[col] is not None:
+                    acc.append(row[col])
         else:
             unknown += 1
+
+    def _exp(values):
+        return round(sum(values) / len(values), 4) if values else None
     return {
         "from": PREMIUM_R_START.isoformat(),
         "signals": len(rows), "snapshot_ok": recorded,
@@ -470,10 +496,23 @@ def premium_stats(conn):
         "avg_spread_pct_of_mid": round(
             sum(spreads) / len(spreads), 4) if spreads else None,
         "rate_fallbacks": rate_fallbacks,
+        # Tier-1 (from 2026-12-30 snapshots): Greeks/required-move
+        # recording, parity quality counts, labelled parallel
+        # estimates. Headline above is unchanged for continuity.
+        "tier1_from": premium_r_mod.TIER1_START_DATE.isoformat(),
+        "tier1_definition": premium_r_mod.DEFINITION_VERSION,
+        "tier1_snapshot_ok": tier1_ok,
+        "parity_degraded": parity_degraded,
+        "parity_unknown": parity_unknown,
+        "closed_with_markup_adj": len(closed_markup),
+        "expectancy_premium_r_markup_adj": _exp(closed_markup),
+        "expectancy_premium_r_iv_minus5": _exp(closed_iv_m5),
+        "expectancy_premium_r_iv_plus5": _exp(closed_iv_p5),
         "model": "buy at ask; BS exit at entry IV, r=prior-close "
                  "1Mo Treasury par yield, minus half entry spread; "
-                 "excl. XTB markup/fees/FX/IV change; "
-                 "risk unit = premium paid",
+                 "headline excl. XTB markup/fees/FX/IV change "
+                 "(markup-adjusted and IV-shock parallels from "
+                 "2026-12-30); risk unit = premium paid",
     }
 
 
@@ -644,7 +683,8 @@ def record_signals(conn, symbol, signals, mode, fwd_start,
                         "symbol": symbol, "direction": sig.direction,
                         "score": round(sig.score, 2), "entry": sig.entry,
                         "stop": sig.stop, "tp1": sig.tp1, "tp2": sig.tp2,
-                        "tp3": sig.tp3, "signal_ts": sig.ts.isoformat(),
+                        "tp3": sig.tp3, "atr": sig.atr,
+                        "signal_ts": sig.ts.isoformat(),
                         "expiry_date": expiry_date, "dte": dte,
                         "premium_gate": _safe_gate(
                             symbol, sig.ts.date(), expiry_date, dte),
@@ -718,12 +758,22 @@ def resolve_open(conn, symbol, bars):
             prem_r = premium_r_mod.premium_r(
                 detail, row["direction"], row["entry"], row["stop"],
                 r_mult, outcome_ts + timedelta(minutes=BAR_MINUTES))
+            # Tier-1 parallel estimates (markup-adjusted, IV-shock
+            # scenarios); all-None for pre-Tier-1 snapshots.
+            scenarios = premium_r_mod.premium_r_scenarios(
+                detail, row["direction"], row["entry"], row["stop"],
+                r_mult, outcome_ts + timedelta(minutes=BAR_MINUTES))
             conn.execute(
                 """UPDATE signals SET status=?, outcome_ts=?, r_multiple=?,
-                   max_tp=?, mfe_r=?, mae_r=?, bars_held=?, premium_r=?
+                   max_tp=?, mfe_r=?, mae_r=?, bars_held=?, premium_r=?,
+                   premium_r_markup_adj=?, premium_r_iv_minus5=?,
+                   premium_r_iv_plus5=?
                    WHERE id=?""",
                 (status, outcome_ts.isoformat(), round(r_mult, 4), max_tp,
-                 round(mfe, 4), round(mae, 4), held, prem_r, row["id"]))
+                 round(mfe, 4), round(mae, 4), held, prem_r,
+                 scenarios["premium_r_markup_adj"],
+                 scenarios["premium_r_iv_minus5"],
+                 scenarios["premium_r_iv_plus5"], row["id"]))
             closed.append({"id": row["id"],
                            "symbol": symbol, "direction": row["direction"],
                            "status": status, "r_multiple": round(r_mult, 3),
@@ -1095,7 +1145,8 @@ def export_state_json(conn, path=STATE_JSON):
             "and slippage. Premium R (from 2026-12-28) is a parallel "
             "estimate: buy at ask, BS exit at entry IV with "
             "r=prior-close 1Mo Treasury yield, minus half the entry "
-            "spread, excl. XTB markup/fees/FX/IV change.",
+            "spread; headline excl. XTB markup/fees/FX/IV change, "
+            "labelled markup/IV-shock parallels from 2026-12-30.",
             "Data quality degraded means the pass may be incomplete "
             "(stale/missing Yahoo bars); signals are never suppressed "
             "by it, but a late signal may still surface.",

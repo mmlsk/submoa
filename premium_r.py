@@ -36,6 +36,24 @@ so the series starts clean; any later change is a new series.
 Unknown stays unknown: no chain, no ask, crossed/locked-out quote or
 missing IV records status='unknown' with the reason, never a
 fabricated premium R.
+
+Tier-1 measurement upgrade (picked 2026-12-29, recording from the
+2026-12-30 session — the session the XTB 0.25% standard/maximum
+markup takes effect; definition premium_r_tier1_v2_2026-12-30).
+Measurement only: signal generation, threshold, shadows and the
+headline premium-R estimate are unchanged, and earlier snapshots
+keep their v1 fields (new fields are absent, never backfilled).
+From the start date each ok snapshot also records entry Greeks
+(delta/gamma/theta/vega), premium as % of entry, moneyness, TP1/SL
+distance in premium units, expiry breakeven and required move (in
+price, ATR and premium units), expected move to expiry, and a
+put-call parity staleness check (ok/degraded/unknown — degraded
+never suppresses the snapshot; American exercise and dividends can
+legitimately move parity, so it is a quality flag, not a verdict).
+At outcome, three labelled parallel estimates join the headline:
+markup-adjusted (0.25% on buy and sell) and IV-shock scenarios
+(exit IV -/+ 5 vol points). The headline stays the continuity
+series; scenarios are stored in their own columns.
 """
 import math
 from datetime import date, datetime, time, timedelta, timezone
@@ -43,6 +61,11 @@ from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
 START_DATE = date(2026, 12, 28)  # first session recorded; no backfill
+TIER1_START_DATE = date(2026, 12, 30)
+DEFINITION_VERSION = "premium_r_tier1_v2_2026-12-30"
+XTB_MARKUP = 0.0025  # standard/maximum from 2026-12-30
+IV_SHOCK = 0.05       # +/- 5 vol points scenario
+PARITY_TOLERANCE_PCT = 0.001  # of spot, beyond bid/ask bounds
 
 
 def _norm_cdf(x):
@@ -84,6 +107,132 @@ def theta_per_day(direction, spot, strike, years_to_expiry, iv,
     return round(theta / 365.0, 4)
 
 
+def greeks(direction, spot, strike, years_to_expiry, iv, rate=0.0):
+    """Entry Greeks (BS, q=0). Vega per 1 vol point, theta per day.
+
+    Returns None values (never fabricated) when inputs are unusable;
+    at/past expiry delta collapses to intrinsic slope and the rest
+    are None.
+    """
+    out = {"delta": None, "gamma": None, "theta_per_day": None,
+           "vega_per_vol_point": None}
+    if not iv or iv <= 0 or spot <= 0 or strike <= 0:
+        return out
+    if years_to_expiry <= 0:
+        if direction == "CALL":
+            out["delta"] = 1.0 if spot > strike else 0.0
+        else:
+            out["delta"] = -1.0 if spot < strike else 0.0
+        return out
+    vol_sqrt_t = iv * math.sqrt(years_to_expiry)
+    d1 = (math.log(spot / strike)
+          + (rate + 0.5 * iv * iv) * years_to_expiry) / vol_sqrt_t
+    pdf = math.exp(-0.5 * d1 * d1) / math.sqrt(2.0 * math.pi)
+    delta = _norm_cdf(d1) if direction == "CALL" \
+        else _norm_cdf(d1) - 1.0
+    out.update({
+        "delta": round(delta, 4),
+        "gamma": round(pdf / (spot * vol_sqrt_t), 6),
+        "theta_per_day": theta_per_day(direction, spot, strike,
+                                       years_to_expiry, iv,
+                                       rate=rate),
+        "vega_per_vol_point": round(
+            spot * pdf * math.sqrt(years_to_expiry) / 100.0, 4),
+    })
+    return out
+
+
+def parity_check(chain, strike, spot, years_to_expiry, rate):
+    """Put-call parity staleness check at the snapshot strike.
+
+    European no-dividend parity: C - P = S - K e^{-rT}. Using bid/ask
+    bounds, the theoretical value should lie inside
+    [call_bid - put_ask, call_ask - put_bid] (plus a small tolerance
+    for nonsynchronous delayed quotes). Outside = 'degraded' (stale
+    or inconsistent chain; American exercise/dividends can also move
+    it, so degraded is a quality flag, never a suppression).
+    Missing opposite contract or quotes = 'unknown' with reason.
+    """
+    def _contract(side):
+        for c in chain.get(side) or []:
+            if c.get("strike") and float(c["strike"]) == float(strike):
+                return c
+        return None
+    call, put = _contract("calls"), _contract("puts")
+    if call is None or put is None:
+        return {"parity_status": "unknown",
+                "parity_reason": "no opposite contract at strike"}
+    quotes = [call.get("bid"), call.get("ask"),
+              put.get("bid"), put.get("ask")]
+    if any(q is None or float(q) < 0 for q in quotes) or not spot:
+        return {"parity_status": "unknown",
+                "parity_reason": "missing parity quotes or spot"}
+    cb, ca, pb, pa = (float(q) for q in quotes)
+    if cb > ca or pb > pa:
+        return {"parity_status": "degraded",
+                "parity_reason": "crossed quote on parity pair"}
+    theoretical = spot - strike * math.exp(-rate * years_to_expiry)
+    low, high = cb - pa, ca - pb
+    tolerance = max(0.02, PARITY_TOLERANCE_PCT * spot)
+    violation = max(low - theoretical, theoretical - high, 0.0)
+    call_mid, put_mid = (cb + ca) / 2.0, (pb + pa) / 2.0
+    implied_forward = strike + math.exp(rate * years_to_expiry) \
+        * (call_mid - put_mid)
+    return {
+        "parity_status": "ok" if violation <= tolerance
+        else "degraded",
+        "parity_theoretical": round(theoretical, 4),
+        "parity_bounds": [round(low, 4), round(high, 4)],
+        "parity_violation": round(violation, 4),
+        "parity_tolerance": round(tolerance, 4),
+        "implied_forward": round(implied_forward, 4),
+        "forward_deviation_pct": round(
+            implied_forward / (spot * math.exp(
+                rate * years_to_expiry)) - 1.0, 6),
+    }
+
+
+def _tier1_fields(chain, direction, entry, strike, ask, iv, years,
+                  rate, spot, trade_plan):
+    """Tier-1 measurement fields for an ok snapshot (see header)."""
+    plan = trade_plan or {}
+    stop, tp1, atr = plan.get("stop"), plan.get("tp1"), plan.get("atr")
+    sign = 1 if direction == "CALL" else -1
+    breakeven = strike + ask if direction == "CALL" else strike - ask
+    required_move = sign * (breakeven - entry)
+    fields = {
+        "definition_version": DEFINITION_VERSION,
+        **greeks(direction, entry, strike, years, iv, rate=rate),
+        "premium_pct_of_entry": round(ask / entry, 6)
+        if entry else None,
+        "moneyness": round(strike / entry, 6) if entry else None,
+        "breakeven_price": round(breakeven, 4),
+        "required_move": round(required_move, 4),
+        "required_move_in_premium": round(required_move / ask, 4)
+        if ask else None,
+        "required_move_atr": round(required_move / atr, 4)
+        if atr else None,
+        "expected_move_to_expiry": round(
+            entry * iv * math.sqrt(years), 4) if years > 0 else 0.0,
+        "tp1_distance": round(sign * (tp1 - entry), 4)
+        if tp1 is not None else None,
+        "sl_distance": round(sign * (entry - stop), 4)
+        if stop is not None else None,
+    }
+    fields["tp1_distance_in_premium"] = round(
+        fields["tp1_distance"] / ask, 4) \
+        if fields["tp1_distance"] is not None and ask else None
+    fields["sl_distance_in_premium"] = round(
+        fields["sl_distance"] / ask, 4) \
+        if fields["sl_distance"] is not None and ask else None
+    fields["tp1_covers_breakeven"] = (
+        fields["tp1_distance"] >= required_move
+        if fields["tp1_distance"] is not None else None)
+    fields.update(parity_check(chain, strike, spot or entry, years,
+                               rate))
+    return fields
+
+
 # Rate fields stored on every snapshot. Callers pass the
 # treasury_rate.fetch_rate dict; a missing one records the labelled
 # constant fallback, never a silent r=0.
@@ -121,7 +270,7 @@ def pick_contract(chain, direction, entry):
 
 def snapshot_from_chain(chain_result, symbol, direction, entry,
                         expiry_date_str, signal_ts_et, fetched_at=None,
-                        rate_info=None):
+                        rate_info=None, trade_plan=None):
     """Premium snapshot dict from a Yahoo options result payload.
 
     chain_result: the 'result' dict from iv_history.YahooOptions.chain
@@ -135,7 +284,8 @@ def snapshot_from_chain(chain_result, symbol, direction, entry,
             "fetched_at_utc": fetched_at.isoformat(),
             "model": "buy at ask; BS exit at entry IV, r=prior-close "
                      "1Mo Treasury par yield, minus half entry "
-                     "spread; excl. XTB markup/fees/FX/IV change",
+                     "spread; headline excl. XTB markup/fees/FX/IV change; "
+                     "markup/IV-shock parallels from 2026-12-30",
             **_rate_fields(rate_info)}
     options = chain_result.get("options") or []
     if not options:
@@ -183,11 +333,23 @@ def snapshot_from_chain(chain_result, symbol, direction, entry,
             direction, entry, snap["strike"], years, float(iv),
             rate=snap["risk_free_rate"]),
     })
+    # Tier-1 fields only from their start session; earlier snapshots
+    # keep the v1 field set exactly (no backfill, no mixing).
+    if signal_ts_et.date() >= TIER1_START_DATE:
+        try:
+            snap.update(_tier1_fields(
+                chain, direction, entry, snap["strike"], float(ask),
+                float(iv), years, snap["risk_free_rate"],
+                snap.get("spot"), trade_plan))
+        except Exception as exc:  # annotation failure never loses
+            snap["definition_version"] = DEFINITION_VERSION  # the snap
+            snap["tier1_error"] = f"{type(exc).__name__}: {exc}"
     return snap
 
 
 def fetch_snapshot(client, symbol, direction, entry, expiry_date_str,
-                   signal_ts_et, cache=None, rate_info=None):
+                   signal_ts_et, cache=None, rate_info=None,
+                   trade_plan=None):
     """Snapshot via an iv_history.YahooOptions client; never raises.
 
     cache: optional dict shared across one scan pass, keyed by
@@ -201,7 +363,8 @@ def fetch_snapshot(client, symbol, direction, entry, expiry_date_str,
             return dict(cached)
         return snapshot_from_chain(cached, symbol, direction, entry,
                                    expiry_date_str, signal_ts_et,
-                                   rate_info=rate_info)
+                                   rate_info=rate_info,
+                                   trade_plan=trade_plan)
     try:
         # Resolve Yahoo's own expiry timestamp for the suggested
         # date (its epoch convention is not assumed to be UTC
@@ -229,7 +392,8 @@ def fetch_snapshot(client, symbol, direction, entry, expiry_date_str,
             cache[key] = result
         return snapshot_from_chain(result, symbol, direction, entry,
                                    expiry_date_str, signal_ts_et,
-                                   rate_info=rate_info)
+                                   rate_info=rate_info,
+                                   trade_plan=trade_plan)
     except Exception as exc:  # unknown, never fabricated
         unknown = {"status": "unknown",
                    "source": "yahoo_options_delayed",
@@ -243,20 +407,68 @@ def fetch_snapshot(client, symbol, direction, entry, expiry_date_str,
         return unknown
 
 
-def premium_r(snapshot, direction, entry, stop, underlying_r,
-              outcome_ts_et):
-    """Estimated premium R at outcome, or None when unknown."""
-    if not snapshot or snapshot.get("status") != "ok":
-        return None
+def _exit_value(snapshot, direction, entry, stop, underlying_r,
+                outcome_ts_et, iv=None):
     ask, bid = snapshot["ask"], snapshot["bid"]
     risk = abs(entry - stop)
-    if ask <= 0 or risk <= 0:
-        return None
     sign = 1 if direction == "CALL" else -1
     exit_spot = entry + sign * risk * underlying_r
     years = _years_to_expiry(snapshot["expiry_date"], outcome_ts_et)
     value = bs_price(direction, exit_spot, snapshot["strike"], years,
-                     snapshot["iv"],
+                     snapshot["iv"] if iv is None else iv,
                      rate=snapshot.get("risk_free_rate") or 0.0)
-    exit_value = max(value - (ask - bid) / 2.0, 0.0)
+    return max(value - (ask - bid) / 2.0, 0.0)
+
+
+def premium_r(snapshot, direction, entry, stop, underlying_r,
+              outcome_ts_et):
+    """Estimated premium R at outcome, or None when unknown.
+
+    Headline continuity series: unchanged by Tier 1 (excl. markup,
+    fees/FX and IV change, as labelled since 2026-12-28).
+    """
+    if not snapshot or snapshot.get("status") != "ok":
+        return None
+    ask = snapshot["ask"]
+    if ask <= 0 or abs(entry - stop) <= 0:
+        return None
+    exit_value = _exit_value(snapshot, direction, entry, stop,
+                             underlying_r, outcome_ts_et)
     return round((exit_value - ask) / ask, 4)
+
+
+def premium_r_scenarios(snapshot, direction, entry, stop,
+                        underlying_r, outcome_ts_et):
+    """Tier-1 parallel estimates at outcome (labelled scenarios).
+
+    Only for snapshots carrying the Tier-1 definition version;
+    earlier rows return all-None (never retro-computed into the
+    ledger). Markup-adjusted: 0.25% XTB markup on buy and sell
+    (settlement-value markup approximated the same way), risk unit
+    = marked-up premium paid. IV shocks: exit valued at entry IV
+    -/+ 5 vol points, no markup, headline spread deduction kept.
+    """
+    none = {"premium_r_markup_adj": None,
+            "premium_r_iv_minus5": None,
+            "premium_r_iv_plus5": None}
+    if not snapshot or snapshot.get("status") != "ok" \
+            or snapshot.get("definition_version") \
+            != DEFINITION_VERSION:
+        return none
+    ask = snapshot["ask"]
+    if ask <= 0 or abs(entry - stop) <= 0:
+        return none
+    exit_value = _exit_value(snapshot, direction, entry, stop,
+                             underlying_r, outcome_ts_et)
+    paid = ask * (1.0 + XTB_MARKUP)
+    received = exit_value * (1.0 - XTB_MARKUP)
+    out = {"premium_r_markup_adj":
+           round(max((received - paid) / paid, -1.0), 4)}
+    for key, shock in (("premium_r_iv_minus5", -IV_SHOCK),
+                       ("premium_r_iv_plus5", IV_SHOCK)):
+        shocked_iv = max(snapshot["iv"] + shock, 0.01)
+        value = _exit_value(snapshot, direction, entry, stop,
+                            underlying_r, outcome_ts_et,
+                            iv=shocked_iv)
+        out[key] = round(max((value - ask) / ask, -1.0), 4)
+    return out
