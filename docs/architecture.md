@@ -109,7 +109,7 @@ are never labelled out-of-sample.
 | A | Score ≥10 signals outperform | 2026-12-16 |
 | B | 11:00–13:00 ET entries outperform | 2026-12-16 |
 | C | MSFT/IWM/SPY outperform (reading: edge was in-sample) | 2026-12-16 |
-| D | Premium gate (earnings-in-window, IV rank >70; 0DTE exempt) improves a buy-only book | 2026-12-17 |
+| D | Premium gate (earnings-in-window, IV rank >70; 0DTE exempt) improves a long-premium book | 2026-12-17 |
 | E | Break-and-retest of max(PMH,PDH)/min(PML,PDL) location | 2026-12-22 |
 | F | Pre-open GEX wall ahead makes index signals worse | 2026-12-28 |
 | G | 50–78.6% retrace + unmitigated FVG location | 2026-12-28 |
@@ -121,9 +121,14 @@ Judgement bars: F/H/J ≥30 sessions and ≥50 flagged/qualifiers; G ~50
 qualifying. A–E have no pre-stated bars (known methodological gap).
 Record-only beside the shadows: premium-adjusted parallel R (buy at
 ask, Black-Scholes exit at entry IV, r = prior-close 1Mo Treasury
-yield, minus half entry spread; excl. XTB markup/fees/FX/IV change;
-snapshot only if discovered ≤20 min after bar close, else unknown) and
-IV skew/term snapshots.
+yield, minus half entry spread; headline excl. broker
+commissions/markup/FX/IV change; snapshot only if discovered
+≤20 min after bar close, else unknown) and IV skew/term snapshots.
+Main execution venue from 2026-12-29: Freedom24 Smart, USD account
+(US options USD 0.65/contract, no per-order fee, standard 100-share
+contracts; Tier-1 `premium_r_freedom24_adj` parallel from
+2026-12-30, XTB markup kept as comparison only). Account options
+permission for short legs / same-day expiry unverified.
 
 ## 5. Storage (`forward_ledger.db`, `iv_history.db`, `sina_compare.db`)
 

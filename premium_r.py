@@ -2,7 +2,7 @@
 
 Step 2 of the Vibe-Trading borrow (2026-12-25). The forward ledger's
 R is underlying-price R before premium, spread and theta. This module
-records, at signal time, a snapshot of the suggested buy-only contract
+records, at signal time, a snapshot of the suggested long contract
 (suggested expiry, strike nearest entry, Yahoo chain bid/ask/IV) and,
 at outcome time, estimates the option's exit value so a parallel
 premium R can sit beside underlying R. It never replaces underlying
@@ -28,18 +28,23 @@ so the series starts clean; any later change is a new series.
     half the entry spread as the exit crossing cost, floored at 0.
   - premium_r = (exit value - ask) / ask. Risk unit is the premium
     paid, so the floor is -1.0 (option expires worthless).
-  - Excluded, and labelled as excluded wherever reported: XTB
-    markup/fees, FX, IV change between entry and exit, American
-    early exercise, and any difference between Yahoo's delayed chain
-    and XTB's executable quote. It is an estimate of cost drag, not
-    a fill record.
+  - Excluded from the headline, and labelled as excluded wherever
+    reported: broker commissions/markup, FX, IV change between
+    entry and exit, American early exercise, and any difference
+    between Yahoo's delayed chain and the broker's executable
+    quote. It is an estimate of cost drag, not a fill record.
 Unknown stays unknown: no chain, no ask, crossed/locked-out quote or
 missing IV records status='unknown' with the reason, never a
 fabricated premium R.
 
 Tier-1 measurement upgrade (picked 2026-12-29, recording from the
-2026-12-30 session — the session the XTB 0.25% standard/maximum
-markup takes effect; definition premium_r_tier1_v2_2026-12-30).
+2026-12-30 session; definition premium_r_tier1_v3_2026-12-30).
+Amended later on 2026-12-29, before the first Tier-1 recording,
+when Mateusz made Freedom24 (Smart tariff, USD account) the main
+SubMOA broker: the broker-cost parallel below therefore prices
+Freedom24's US-options commission, with the previously planned
+XTB markup parallel kept only as a labelled comparison. No Tier-1
+row had recorded yet, so the series still starts clean.
 Measurement only: signal generation, threshold, shadows and the
 headline premium-R estimate are unchanged, and earlier snapshots
 keep their v1 fields (new fields are absent, never backfilled).
@@ -50,10 +55,13 @@ price, ATR and premium units), expected move to expiry, and a
 put-call parity staleness check (ok/degraded/unknown — degraded
 never suppresses the snapshot; American exercise and dividends can
 legitimately move parity, so it is a quality flag, not a verdict).
-At outcome, three labelled parallel estimates join the headline:
-markup-adjusted (0.25% on buy and sell) and IV-shock scenarios
-(exit IV -/+ 5 vol points). The headline stays the continuity
-series; scenarios are stored in their own columns.
+At outcome, four labelled parallel estimates join the headline:
+Freedom24 Smart commission-adjusted (USD 0.65 per contract on buy
+and sell, standard 100-share multiplier, no per-order fee, USD
+account so no FX leg), XTB markup-adjusted as a comparison (0.25%
+on buy and sell), and IV-shock scenarios (exit IV -/+ 5 vol
+points). The headline stays the continuity series; scenarios are
+stored in their own columns.
 """
 import math
 from datetime import date, datetime, time, timedelta, timezone
@@ -62,8 +70,19 @@ from zoneinfo import ZoneInfo
 ET = ZoneInfo("America/New_York")
 START_DATE = date(2026, 12, 28)  # first session recorded; no backfill
 TIER1_START_DATE = date(2026, 12, 30)
-DEFINITION_VERSION = "premium_r_tier1_v2_2026-12-30"
-XTB_MARKUP = 0.0025  # standard/maximum from 2026-12-30
+DEFINITION_VERSION = "premium_r_tier1_v3_2026-12-30"
+# Main execution venue from 2026-12-29 (Mateusz): Freedom24,
+# Smart tariff, USD account. US stock options: USD 0.65 per
+# contract, no per-order commission (fee schedule effective
+# 2026-08-19, checked 2026-12-29). Standard contracts cover 100
+# shares, so the per-share commission in premium units is 0.0065.
+MAIN_BROKER = "Freedom24 Smart (USD)"
+FREEDOM24_OPTION_COMMISSION_PER_CONTRACT = 0.65
+OPTION_CONTRACT_MULTIPLIER = 100
+FREEDOM24_COMMISSION_PER_SHARE = (
+    FREEDOM24_OPTION_COMMISSION_PER_CONTRACT
+    / OPTION_CONTRACT_MULTIPLIER)
+XTB_MARKUP = 0.0025  # comparison only; standard/maximum from 2026-12-30
 IV_SHOCK = 0.05       # +/- 5 vol points scenario
 PARITY_TOLERANCE_PCT = 0.001  # of spot, beyond bid/ask bounds
 
@@ -284,8 +303,10 @@ def snapshot_from_chain(chain_result, symbol, direction, entry,
             "fetched_at_utc": fetched_at.isoformat(),
             "model": "buy at ask; BS exit at entry IV, r=prior-close "
                      "1Mo Treasury par yield, minus half entry "
-                     "spread; headline excl. XTB markup/fees/FX/IV change; "
-                     "markup/IV-shock parallels from 2026-12-30",
+                     "spread; headline excl. broker commissions/"
+                     "markup/FX/IV change; Freedom24-commission, "
+                     "XTB-markup comparison and IV-shock parallels "
+                     "from 2026-12-30",
             **_rate_fields(rate_info)}
     options = chain_result.get("options") or []
     if not options:
@@ -424,8 +445,9 @@ def premium_r(snapshot, direction, entry, stop, underlying_r,
               outcome_ts_et):
     """Estimated premium R at outcome, or None when unknown.
 
-    Headline continuity series: unchanged by Tier 1 (excl. markup,
-    fees/FX and IV change, as labelled since 2026-12-28).
+    Headline continuity series: unchanged by Tier 1 (excl. broker
+    commissions/markup, FX and IV change, as labelled since
+    2026-12-28).
     """
     if not snapshot or snapshot.get("status") != "ok":
         return None
@@ -443,12 +465,17 @@ def premium_r_scenarios(snapshot, direction, entry, stop,
 
     Only for snapshots carrying the Tier-1 definition version;
     earlier rows return all-None (never retro-computed into the
-    ledger). Markup-adjusted: 0.25% XTB markup on buy and sell
-    (settlement-value markup approximated the same way), risk unit
-    = marked-up premium paid. IV shocks: exit valued at entry IV
-    -/+ 5 vol points, no markup, headline spread deduction kept.
+    ledger). Freedom24-adjusted: USD 0.65 per contract on buy and
+    sell (0.0065 per share at the standard 100-share multiplier;
+    no per-order fee; USD account, so no FX leg), risk unit =
+    premium plus entry commission; a worthless exit is floored at
+    zero received rather than charged a sale commission on nothing.
+    Markup-adjusted: 0.25% XTB markup on buy and sell, kept as a
+    comparison only. IV shocks: exit valued at entry IV -/+ 5 vol
+    points, no broker cost, headline spread deduction kept.
     """
-    none = {"premium_r_markup_adj": None,
+    none = {"premium_r_freedom24_adj": None,
+            "premium_r_markup_adj": None,
             "premium_r_iv_minus5": None,
             "premium_r_iv_plus5": None}
     if not snapshot or snapshot.get("status") != "ok" \
@@ -460,10 +487,17 @@ def premium_r_scenarios(snapshot, direction, entry, stop,
         return none
     exit_value = _exit_value(snapshot, direction, entry, stop,
                              underlying_r, outcome_ts_et)
+    commission = FREEDOM24_COMMISSION_PER_SHARE
+    paid_f24 = ask + commission
+    received_f24 = max(exit_value - commission, 0.0)
     paid = ask * (1.0 + XTB_MARKUP)
     received = exit_value * (1.0 - XTB_MARKUP)
-    out = {"premium_r_markup_adj":
-           round(max((received - paid) / paid, -1.0), 4)}
+    out = {
+        "premium_r_freedom24_adj": round(
+            max((received_f24 - paid_f24) / paid_f24, -1.0), 4),
+        "premium_r_markup_adj": round(
+            max((received - paid) / paid, -1.0), 4),
+    }
     for key, shock in (("premium_r_iv_minus5", -IV_SHOCK),
                        ("premium_r_iv_plus5", IV_SHOCK)):
         shocked_iv = max(snapshot["iv"] + shock, 0.01)

@@ -96,12 +96,16 @@ class TestTier1Scenarios(unittest.TestCase):
             TIER1_TS, trade_plan=PLAN)
         self.outcome = datetime(2026, 12, 30, 11, 0, tzinfo=ET)
 
-    def test_markup_adj_below_headline_iv_shocks_bracket(self):
+    def test_freedom24_and_markup_adj_below_headline(self):
         headline = pr.premium_r(self.snap, "CALL", 600.0, 598.0,
                                 1.5, self.outcome)
         scen = pr.premium_r_scenarios(self.snap, "CALL", 600.0,
                                       598.0, 1.5, self.outcome)
+        self.assertLess(scen["premium_r_freedom24_adj"], headline)
         self.assertLess(scen["premium_r_markup_adj"], headline)
+        # Freedom24 Smart: $0.65/contract = $0.0065/share each side.
+        self.assertAlmostEqual(
+            pr.FREEDOM24_COMMISSION_PER_SHARE, 0.0065)
         self.assertLess(scen["premium_r_iv_minus5"], headline)
         self.assertGreater(scen["premium_r_iv_plus5"], headline)
         for value in scen.values():
@@ -153,6 +157,9 @@ class TestTier1LiveWiring(unittest.TestCase):
             "SELECT * FROM signals WHERE id=?", (sid,)).fetchone()
         self.assertEqual(row["status"], "TP1")
         self.assertIsNotNone(row["premium_r"])
+        self.assertIsNotNone(row["premium_r_freedom24_adj"])
+        self.assertLess(row["premium_r_freedom24_adj"],
+                        row["premium_r"])
         self.assertIsNotNone(row["premium_r_markup_adj"])
         self.assertLess(row["premium_r_markup_adj"], row["premium_r"])
         self.assertIsNotNone(row["premium_r_iv_minus5"])
@@ -160,6 +167,11 @@ class TestTier1LiveWiring(unittest.TestCase):
         stats = lf.premium_stats(self.conn)
         self.assertEqual(stats["tier1_snapshot_ok"], 1)
         self.assertEqual(stats["parity_degraded"], 0)
+        self.assertEqual(stats["main_broker"],
+                         "Freedom24 Smart (USD)")
+        self.assertEqual(stats["closed_with_freedom24_adj"], 1)
+        self.assertIsNotNone(
+            stats["expectancy_premium_r_freedom24_adj"])
         self.assertEqual(stats["closed_with_markup_adj"], 1)
         self.assertIsNotNone(
             stats["expectancy_premium_r_markup_adj"])

@@ -62,8 +62,11 @@ efficiency ratio), `closes` (sparkline series), `open_signal`,
 2. **Scoped figures stay scoped.** Cumulative shadow totals are never
    labelled out-of-sample; forward and backfill stats never merge.
 3. **Premium R is an estimate.** Label the model (buy at ask,
-   Black-Scholes exit at entry IV, minus half spread; excl. markup,
-   fees, FX, IV change). Unknown premium R renders as "—", not 0.
+   Black-Scholes exit at entry IV, minus half spread; headline
+   excl. broker commissions/markup, FX, IV change; labelled
+   Freedom24-commission / XTB-markup-comparison / IV-shock
+   parallels from 2026-12-30). Unknown premium R renders as "—",
+   not 0.
 4. **Data quality is visible.** Degraded/lagging symbols get a banner
    or badge; degraded data never hides signals.
 5. **As-of always shown.** Every view carries the payload timestamp

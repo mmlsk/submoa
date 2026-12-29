@@ -284,6 +284,7 @@ def connect(db_path=DEFAULT_DB):
                      ("premium_r", "REAL"), ("premium_detail", "TEXT"),
                      # Tier-1 parallel estimates (from 2026-12-30
                      # snapshots only; earlier rows stay NULL).
+                     ("premium_r_freedom24_adj", "REAL"),
                      ("premium_r_markup_adj", "REAL"),
                      ("premium_r_iv_minus5", "REAL"),
                      ("premium_r_iv_plus5", "REAL")):
@@ -456,7 +457,7 @@ def premium_stats(conn):
     recorded, unknown, closed_prs, spreads = 0, 0, [], []
     rate_fallbacks = 0
     tier1_ok = parity_degraded = parity_unknown = 0
-    closed_markup, closed_iv_m5, closed_iv_p5 = [], [], []
+    closed_f24, closed_markup, closed_iv_m5, closed_iv_p5 = [], [], [], []
     row_keys = set(rows[0].keys()) if rows else set()
     for row in rows:
         detail = json.loads(row["premium_detail"]) \
@@ -476,7 +477,8 @@ def premium_stats(conn):
                     parity_unknown += 1
             if row["premium_r"] is not None:
                 closed_prs.append(row["premium_r"])
-            for col, acc in (("premium_r_markup_adj", closed_markup),
+            for col, acc in (("premium_r_freedom24_adj", closed_f24),
+                             ("premium_r_markup_adj", closed_markup),
                              ("premium_r_iv_minus5", closed_iv_m5),
                              ("premium_r_iv_plus5", closed_iv_p5)):
                 if col in row_keys and row[col] is not None:
@@ -504,15 +506,21 @@ def premium_stats(conn):
         "tier1_snapshot_ok": tier1_ok,
         "parity_degraded": parity_degraded,
         "parity_unknown": parity_unknown,
+        "main_broker": premium_r_mod.MAIN_BROKER,
+        "closed_with_freedom24_adj": len(closed_f24),
+        "expectancy_premium_r_freedom24_adj": _exp(closed_f24),
         "closed_with_markup_adj": len(closed_markup),
         "expectancy_premium_r_markup_adj": _exp(closed_markup),
         "expectancy_premium_r_iv_minus5": _exp(closed_iv_m5),
         "expectancy_premium_r_iv_plus5": _exp(closed_iv_p5),
         "model": "buy at ask; BS exit at entry IV, r=prior-close "
                  "1Mo Treasury par yield, minus half entry spread; "
-                 "headline excl. XTB markup/fees/FX/IV change "
-                 "(markup-adjusted and IV-shock parallels from "
-                 "2026-12-30); risk unit = premium paid",
+                 "headline excl. broker commissions/markup/FX/IV "
+                 "change (Freedom24 Smart USD 0.65/contract "
+                 "commission-adjusted, XTB-markup comparison and "
+                 "IV-shock parallels from 2026-12-30); risk unit "
+                 "= premium paid (plus entry commission in the "
+                 "Freedom24 parallel)",
     }
 
 
@@ -758,19 +766,22 @@ def resolve_open(conn, symbol, bars):
             prem_r = premium_r_mod.premium_r(
                 detail, row["direction"], row["entry"], row["stop"],
                 r_mult, outcome_ts + timedelta(minutes=BAR_MINUTES))
-            # Tier-1 parallel estimates (markup-adjusted, IV-shock
-            # scenarios); all-None for pre-Tier-1 snapshots.
+            # Tier-1 parallel estimates (Freedom24 commission,
+            # XTB-markup comparison, IV-shock scenarios);
+            # all-None for pre-Tier-1 snapshots.
             scenarios = premium_r_mod.premium_r_scenarios(
                 detail, row["direction"], row["entry"], row["stop"],
                 r_mult, outcome_ts + timedelta(minutes=BAR_MINUTES))
             conn.execute(
                 """UPDATE signals SET status=?, outcome_ts=?, r_multiple=?,
                    max_tp=?, mfe_r=?, mae_r=?, bars_held=?, premium_r=?,
+                   premium_r_freedom24_adj=?,
                    premium_r_markup_adj=?, premium_r_iv_minus5=?,
                    premium_r_iv_plus5=?
                    WHERE id=?""",
                 (status, outcome_ts.isoformat(), round(r_mult, 4), max_tp,
                  round(mfe, 4), round(mae, 4), held, prem_r,
+                 scenarios["premium_r_freedom24_adj"],
                  scenarios["premium_r_markup_adj"],
                  scenarios["premium_r_iv_minus5"],
                  scenarios["premium_r_iv_plus5"], row["id"]))
@@ -1145,8 +1156,11 @@ def export_state_json(conn, path=STATE_JSON):
             "and slippage. Premium R (from 2026-12-28) is a parallel "
             "estimate: buy at ask, BS exit at entry IV with "
             "r=prior-close 1Mo Treasury yield, minus half the entry "
-            "spread; headline excl. XTB markup/fees/FX/IV change, "
-            "labelled markup/IV-shock parallels from 2026-12-30.",
+            "spread; headline excl. broker commissions/markup/FX/"
+            "IV change, labelled Freedom24-commission, XTB-markup "
+            "comparison and IV-shock parallels from 2026-12-30. "
+            "Main execution venue from 2026-12-29: Freedom24 "
+            "Smart, USD account.",
             "Data quality degraded means the pass may be incomplete "
             "(stale/missing Yahoo bars); signals are never suppressed "
             "by it, but a late signal may still surface.",

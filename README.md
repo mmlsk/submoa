@@ -247,7 +247,7 @@ stale/partial Yahoo pass cannot pose as complete and a late signal is
 explained, not surprising. First live check already earned its keep:
 Yahoo's 2026-12-24 early-close bars for SPY/IWM end at 12:45 ET (12:50 and
 12:55 missing, QQQ complete), correctly flagged degraded.
-`premium_r.py` snapshots the suggested buy-only contract at signal time
+`premium_r.py` snapshots the suggested long contract at signal time
 (suggested expiry, strike nearest entry, Yahoo chain bid/ask/IV/spread/
 theta; one chain fetch per symbol+expiry per pass; only when discovered
 within 20 minutes of bar close — a late-discovered signal records unknown,
@@ -259,9 +259,9 @@ picked 2026-12-26 before the first recording; 3-month, then labelled
 constant 0.04, as fallbacks — rate/tenor/vintage stored on the snapshot;
 r=0 would have biased CALL premium R down and PUT up by ~3-5% of weekly
 ATM premium), minus half the entry spread,
-floored at −1 (risk unit = premium paid). Excluded and labelled: XTB
-markup/fees, FX, IV change, American exercise, Yahoo-vs-XTB quote
-difference. Stored as `premium_detail` JSON + `premium_r` on the signal
+floored at −1 (risk unit = premium paid). Excluded from the headline
+and labelled: broker commissions/markup, FX, IV change, American
+exercise, Yahoo-vs-broker quote difference. Stored as `premium_detail` JSON + `premium_r` on the signal
 row, reported in scan payload, alert card, state export and daily summary
 beside — never instead of — underlying R. Recording starts 2026-12-28;
 earlier signals stay NULL (not recorded, never reclassified). Neither
@@ -308,7 +308,7 @@ session).** From the options-mathematics study notes
 Measurement only — signal generation, threshold, shadows and the
 headline premium-R estimate are unchanged; earlier rows keep their
 v1 fields, never backfilled. Definitions
-`premium_r_tier1_v2_2026-12-30` / `nearest_skew_v1_2026-12-30`:
+`premium_r_tier1_v3_2026-12-30` / `nearest_skew_v1_2026-12-30`:
 (1) ok premium snapshots also record entry Greeks
 (delta/gamma/theta/vega), premium % of entry, moneyness, TP1/SL
 distance in premium units, expiry breakeven, required move (price/
@@ -316,15 +316,27 @@ ATR/premium), expected move to expiry, and a put-call parity
 staleness check (ok/degraded/unknown; degraded never suppresses —
 American exercise/dividends can move parity legitimately);
 (2) at outcome, labelled parallel estimates join the headline in
-their own columns: `premium_r_markup_adj` (0.25% XTB markup on buy
-and sell, the standard/maximum from 2026-12-30) and
+their own columns: `premium_r_freedom24_adj` (main broker from
+2026-12-29: Freedom24 Smart, USD account; USD 0.65 per US-options
+contract on buy and sell, no per-order fee, standard 100-share
+multiplier, no FX leg), `premium_r_markup_adj` (0.25% XTB markup on
+buy and sell, kept as a comparison only) and
 `premium_r_iv_minus5` / `premium_r_iv_plus5` (exit IV ∓/± 5 vol
 points); (3) the daily IV job also records the same moneyness skew
 points at the nearest expiry (traded tenor) from the chain already
 fetched for the term point — no extra Yahoo fetch. The pre-stated
 high-skew PUT hypothesis stays tied to the ~30 DTE `skew_5pct`
 series. `premium_stats` reports Tier-1 snapshot/parity counts and
-scenario expectancies beside the headline.
+scenario expectancies beside the headline. The Freedom24 parallel
+was added later on 2026-12-29, before the first Tier-1 recording,
+when Mateusz made Freedom24 Smart (USD) the main SubMOA broker;
+definition v3 supersedes the same-day v2 before any Tier-1 row
+existed. Listed US options there are standard 100-share contracts
+(no XTB-style fractional sizing; NANOS aside), and multi-leg orders
+exist in principle for all 12 watchlist tickers — account options
+permission/margin for short legs and same-day-expiry availability
+remain to be verified in his account, so short-premium structures
+stay unimplemented and shadow D remains a long-premium gate.
 
 **Shadow J — Pulse participation (2026-12-27, from 2026-12-28 session).**
 From the @7he_reason OUTLIER audit

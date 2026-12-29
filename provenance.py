@@ -49,7 +49,7 @@ SOURCE_REGISTRY = {
                      "skew/term + nearest-expiry skew recording. "
                      "Annotation/recording only, never a signal "
                      "input.",
-        "definition_version": "premium_r_tier1_v2_2026-12-30",
+        "definition_version": "premium_r_tier1_v3_2026-12-30",
     },
     "treasury_par_yield": {
         "endpoint": "https://home.treasury.gov/resource-center/"

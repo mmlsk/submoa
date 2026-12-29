@@ -43,12 +43,14 @@ modify in place.
 6. **Honest labelling.** Stale, degraded, estimated and unknown
    states are first-class outputs. Premium R is a model estimate
    (buy at ask, Black-Scholes exit at entry IV, minus half spread;
-   headline excludes markup/fees/FX/IV change; from 2026-12-30
-   snapshots, labelled markup-adjusted and IV-shock parallels sit
-   in their own columns, entry Greeks/required-move/parity fields
-   record alongside, and nearest-expiry skew records in
+   headline excludes broker commissions/markup/FX/IV change; from
+   2026-12-30 snapshots, labelled Freedom24-commission-adjusted
+   (main broker from 2026-12-29: Freedom24 Smart, USD account,
+   USD 0.65/contract), XTB-markup-comparison and IV-shock parallels
+   sit in their own columns, entry Greeks/required-move/parity
+   fields record alongside, and nearest-expiry skew records in
    `iv_skew_history` — Tier-1 measurement, definitions
-   `premium_r_tier1_v2_2026-12-30` /
+   `premium_r_tier1_v3_2026-12-30` /
    `nearest_skew_v1_2026-12-30`) and renders as unknown, not
    zero, when no timely snapshot exists. Prior-session data is
    never labelled live.

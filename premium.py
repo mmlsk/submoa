@@ -1,9 +1,14 @@
 """Premium-selling / EV layer learned from options-income guide (2026-12-16).
 
-Shadow/research only. XTB options are buy-only, so cash-secured puts,
-covered calls, credit spreads and iron condors are NOT executable there;
-this module prices what selling would pay and gates long-premium trades
-by expected value, IV rank and sizing instead.
+Shadow/research only. Written when XTB (buy-only options) was the
+execution venue, so cash-secured puts, covered calls, credit spreads
+and iron condors were not executable and the mathematics was inverted
+for a long-premium buyer. From 2026-12-29 the main SubMOA broker is
+Freedom24 (Smart, USD), where listed US options and multi-leg orders
+exist in principle; account options permission/margin for short legs
+is unverified, and this module still only gates long-premium trades
+by expected value, IV rank and sizing. Short-premium structures stay
+unimplemented until Mateusz picks a versioned shadow for them.
 """
 import math
 
@@ -32,7 +37,8 @@ def kelly_fraction(win_prob, win_r, loss_r=1.0, cap=0.02, fraction=0.25):
 def premium_gate(iv_rank_value, dte, earnings_within=False):
     """Long premium only when IV is not rich and no earnings crush ahead.
     Returns (allowed, reason). Selling premium would invert the IV rule,
-    but is not executable at XTB (buy-only)."""
+    Short-premium structures are not implemented in SubMOA; see the
+    module header for the Freedom24 permission caveat."""
     if earnings_within:
         return False, "earnings inside holding window: IV-crush risk"
     if iv_rank_value is not None and iv_rank_value > 70:
