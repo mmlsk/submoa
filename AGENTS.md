@@ -67,6 +67,7 @@ modify in place.
 |---|---|
 | `scanner.py` | Core scoring (13 components), trade plans, outcome simulation. Canonical logic |
 | `live_forward.py` | Scan pass: fetch → quality → scan → record → resolve → export. Flock-serialised, idempotent |
+| `live_space.py` `live_paper.py` `live_space.html` | Separate SPY/QQQ/IWM runtime with its own ledger, live option quotes and one paper position. The main scan pass never imports it. Rules: `docs/live-space.md` |
 | `break_retest.py` `gex_shadow.py` `retrace_fvg.py` `cluster_exposure.py` `pulse_participation.py` | Shadows E/F/G/H/J |
 | `premium.py` `premium_r.py` | Shadow D gate; premium-adjusted parallel R |
 | `iv_history.py` `mboum_iv.py` | Daily ATM IV, record-only skew/term, IV-rank snapshots |
