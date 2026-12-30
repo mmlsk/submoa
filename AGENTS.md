@@ -72,6 +72,7 @@ modify in place.
 | `iv_history.py` `mboum_iv.py` | Daily ATM IV, record-only skew/term, IV-rank snapshots |
 | `data_quality.py` `provenance.py` `treasury_rate.py` | Quality flags, provenance manifest, risk-free rate |
 | `sina_compare.py` | Bar-source comparison, diagnostic only, feeds nothing |
+| `index_test.py` | Pre-registered SPY/QQQ/IWM test from 2027-01-04; reads the ledger, feeds nothing. Rules: `docs/audits/index-etf-test-2026-12-30.md` |
 | `alert_card.py` | Cluster-collapsed alert card renderer |
 | `sniper_rebuild.pine` | TradingView Pine v6 mirror — structural port, not behavioural clone, not compiler-verified |
 | `test_*.py` | unittest suite |
