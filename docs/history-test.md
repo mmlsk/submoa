@@ -74,3 +74,35 @@ about USD 11.
 
 The live rule is not changed by any of this. It alone decides about real
 money.
+
+## Result of part A: AGAINST
+
+Run once, on 2026-12-31 at 21:26 Warsaw time, at commit `5f55d8a`.
+
+| | |
+|---|---|
+| Sessions, trades | 331, 1,196 |
+| Total | **USD -6,151.80** |
+| Per trade | USD -5.14 |
+| Per session | USD -18.59, standard error 5.06, t = -3.67 |
+| With USD 2 more cost per trade, without the two best sessions | USD -9,475.40 |
+| Trades with an entry price | 99.3% |
+| Signals from Yahoo's bars found again in part C | 92.7% |
+
+Part B stays sealed.
+
+**Where the loss comes from** (looked at after the verdict; decides nothing):
+
+- The signals did not predict direction. From entry to exit the ETF moved
+  -0.14 basis points in the direction of the trade, standard error 0.48.
+  This uses ETF prices only, so option pricing cannot explain it.
+- 569 trades reached the target and 586 the stop.
+- Without spread and commission the average is USD -0.89 per trade, standard
+  error 1.29: not different from zero. Spread and commission take USD 4.25.
+- Every quarter, both ETFs, and both calls and puts lost money. The same-day
+  contract lost USD 5.48 per trade.
+
+**Before the run,** two things happened after the rule was committed. The
+download was changed to ask for nothing after 2026-12-30, because the free
+plan refuses the current day. Option pricing was rehearsed on 33 sessions of
+part C, and nothing was changed after it.
