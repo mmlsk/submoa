@@ -12,6 +12,13 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 1.1.0
+
+- Pass/fail rule for the live space, fixed before counting starts on
+  2027-01-04 (`docs/live-space-rule.md`).
+- `submoa verdict` applies it at 40, 80, 160 and 240 counted sessions.
+  It reads only. Recording and trade rules are unchanged.
+
 ## 1.0.0
 
 First numbered version.

@@ -12,6 +12,7 @@ are never pooled or used to fill gaps in each other.
     ./submoa check     # test every data channel; records nothing
     ./submoa alerts    # make or show the ntfy topic and send a test
     ./submoa report    # running figures
+    ./submoa verdict   # the pass/fail rule, at its fixed looks only
 
 To type `submoa` from anywhere, link it into a folder on your PATH:
 `ln -s "$PWD/submoa" ~/.local/bin/submoa`. On a Mac, `caffeinate -i
@@ -109,5 +110,5 @@ the session.** If they are delayed, on-time signals are recorded as
   the first check (normally 20 seconds), the signal still counts as on
   time.
 - The space runs only while its computer is awake and online.
-- Its figures are not a verdict. The pre-registered test keeps its own
-  rules and its own ledger.
+- Its running figures are not a verdict. From 2027-01-04 its results are
+  judged by `docs/live-space-rule.md`, and only at the looks fixed there.
