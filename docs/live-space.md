@@ -8,21 +8,24 @@ main runtime. It does not read or write the main ledger, and nothing in
 the main scan pass imports it. The two ledgers are separate series and
 are never pooled or used to fill gaps in each other.
 
-    ./submoa run       # then open http://127.0.0.1:8787
+    ./submoa start     # then open http://127.0.0.1:8787
+    ./submoa stop      # or restart
+    ./submoa status    # is it running, and what is it doing
     ./submoa check     # test every data channel; records nothing
     ./submoa alerts    # make or show the ntfy topic and send a test
     ./submoa report    # running figures
     ./submoa verdict   # the pass/fail rule, at its fixed looks only
 
 To type `submoa` from anywhere, link it into a folder on your PATH:
-`ln -s "$PWD/submoa" ~/.local/bin/submoa`. On a Mac, `caffeinate -i
-submoa run` stops idle sleep; closing the lid still stops it. Python
-3.11+, no packages, no broker account and no key.
+`ln -s "$PWD/submoa" ~/.local/bin/submoa`. On a Mac, `submoa start`
+also stops idle sleep; closing the lid still stops the program. It does
+not start again by itself after a reboot. Python 3.11+, no packages, no
+broker account and no key.
 
 Everything it writes is in `live_data/`, which is not committed:
-`ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json` and
-`settings.env`. The ledger starts at the first run. Nothing is
-backfilled.
+`ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json`,
+`chart.json`, `live.log` and `settings.env`. The ledger starts at the
+first run. Nothing is backfilled.
 
 ## Phone alerts
 
@@ -39,10 +42,13 @@ publish it. To change it, delete the line in `settings.env` and repeat.
 
 You get a message when a paper trade opens or closes, a channel check
 at 09:40 New York time, and one alert when data has failed for three
-minutes in a row, plus one when it is back. If the program or the
-computer stops, nothing is sent.
+minutes in a row, plus one when it is back. On a Mac you are also told
+once a day if the battery falls below 30% while unplugged during the
+session. If the program or the computer stops, nothing is sent.
 
 ## What it does
+
+![Price bars go to the scanner, then the ledger, then three checks, then a paper trade](img/live-space-flow.svg)
 
 20 seconds after each minute, from 09:35 to 20 minutes after the close:
 

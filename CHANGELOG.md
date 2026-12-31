@@ -12,6 +12,23 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 1.2.0
+
+- New page: price bars with VWAP and key levels, the score through the
+  day, all 13 conditions, paper results, what happened to each signal,
+  progress of the pass or fail test, price bars received, VIX and data
+  channels.
+- How near SPY, QQQ and IWM are to a signal, shown while no position is
+  open.
+- `submoa start`, `stop` and `restart` run it in the background, and
+  `submoa status` says what it is doing.
+- Phone alerts name the contract in words, such as "SPY 730 call". On a
+  Mac, one alert a day if the battery runs low during the session.
+- Channel checks give times in Warsaw time, like the page.
+- README rewritten with diagrams; the scanner reference moved to
+  `docs/scanner.md`.
+- Scoring, recording, paper trades and the rule are unchanged.
+
 ## 1.1.0
 
 - Pass/fail rule for the live space, fixed before counting starts on

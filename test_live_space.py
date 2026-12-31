@@ -1,5 +1,10 @@
+import contextlib
+import io
 import json
 import os
+import re
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -8,6 +13,8 @@ from datetime import date, datetime, timedelta
 from unittest import mock
 
 import live_forward as lf
+import live_page
+import live_rule
 import live_space as ls
 from scanner import Bar, Signal
 
@@ -160,6 +167,7 @@ class TestCheck(Case):
     def states(self):
         with mock.patch.object(ls, "_get", return_value={
                 "healthy": True, "version": "1.0.0"}), \
+                mock.patch.object(ls, "_power", return_value=None), \
                 mock.patch.dict(os.environ, {"NTFY_TOPIC": "t"}):
             return {name.split(" (")[0]: state
                     for name, state, _ in ls.check(self.space)}
@@ -188,6 +196,49 @@ class TestCheck(Case):
     def test_old_bars_are_a_problem_in_the_session(self):
         self.behind = timedelta(minutes=30)
         self.assertEqual(self.states()["Price bars"], "problem")
+
+    def test_details_are_in_the_owners_time(self):
+        self.space.quotes_from = self.quotes()
+        self.assertEqual(ls._bars(self.space),
+                         ("ok", "newest bar 5 Jan, 16:00"))
+        self.now = at(3, 0)
+        self.space.vix_from = lambda: (at(16, 15, 0, day=date(
+            2027, 1, 4)).isoformat(), 17.0)
+        self.assertEqual(ls._vix(self.space), ("ok", "17.00, 11 h old"))
+
+    def power(self, told):
+        with mock.patch("subprocess.run") as run:
+            if isinstance(told, Exception):
+                run.side_effect = told
+            else:
+                run.return_value.stdout = told
+            return ls._power()
+
+    def test_battery(self):
+        cell = " -InternalBattery-0 (id=1)\t{}%; {}; 3:00 remaining"
+        on_battery = "Now drawing from 'Battery Power'\n"
+        self.assertEqual(self.power(
+            "Now drawing from 'AC Power'\n" + cell.format(9, "charging")),
+            ("ok", "plugged in, battery 9%"))
+        self.assertEqual(self.power(
+            on_battery + cell.format(30, "discharging"))[0], "ok")
+        self.assertEqual(self.power(
+            on_battery + cell.format(29, "discharging"))[0], "problem")
+        self.assertIsNone(self.power("Now drawing from 'AC Power'\n"))
+        self.assertIsNone(self.power(FileNotFoundError()))
+
+    def test_a_low_battery_is_told_once_a_day(self):
+        self.space.checked_on = self.now.date()
+        low = ("Power (this Mac)", "problem", "battery 20% and not charging")
+        with mock.patch.object(ls, "check", return_value=[low]), \
+                mock.patch.object(ls, "RECHECK_MINUTES", 2):
+            self.space.check_channels()
+            self.assertEqual(self.run_minutes(9), ["Plug the Mac in"])
+        self.now = at(9, 40, day=date(2027, 1, 6))
+        with mock.patch.object(ls, "check", return_value=[low]), \
+                mock.patch.object(ls, "RECHECK_MINUTES", 2):
+            self.assertEqual(self.run_minutes(6),
+                             ["Opening check: Power (this Mac)"])
 
     def run_minutes(self, count):
         class Stop(Exception):
@@ -256,24 +307,34 @@ class TestAlertsAndPage(Case):
         got = ls.messages({"closed": closed, "signals": [
             opened, {**opened, "decision": "position_open"}]})
         self.assertEqual(len(got), 2)
-        self.assertEqual(got[0][0], "Closed: SPY.05JAN2027.C730 +56.70 USD")
+        self.assertEqual(got[0], (
+            "Closed: SPY 730 call, +56.70 USD",
+            "Target reached. Paid 1.52, sold at 2.10, +37% after commission. "
+            "Paper trade, one contract."))
+        self.assertEqual(got[1][0], "Opened: SPY 730 call at 1.52")
         self.assertIn("VIX unknown", got[1][1])
         got = ls.messages({"closed": {**closed, "status": "unpriced"},
                            "signals": []})
         self.assertIn("No exit price", got[0][1])
 
-    def test_page_serves_only_its_three_files(self):
+    def test_page_serves_only_its_own_files(self):
         self.space.tick()
-        server = ls.serve(self.space, 0)
+        server = live_page.serve(self.space, 0)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         host, port = server.server_address
         self.assertEqual(host, "127.0.0.1")
         base = f"http://127.0.0.1:{port}"
-        for path in ("/", "/live_paper.json", "/sniper_state.json?t=1"):
+        with urllib.request.urlopen(base) as response:
+            page = response.read().decode()
+        linked = re.findall(r'(?:src|href)="(/[^"]+)"', page)
+        self.assertGreaterEqual(len(linked), 4)
+        for path in (*linked, "/live_paper.json", "/chart.json",
+                     "/sniper_state.json?t=1"):
             with urllib.request.urlopen(base + path) as response:
                 self.assertTrue(response.read())
-        for path in ("/ledger.db", "/../ledger.db", "/live_space.py"):
+        for path in ("/ledger.db", "/../ledger.db", "/live_space.py",
+                     "/settings.env", "/live.log", "/web/app.js"):
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen(base + path)
             self.assertEqual(caught.exception.code, 404)
@@ -317,6 +378,185 @@ class TestAlertsAndPage(Case):
         with mock.patch("builtins.print"), self.assertRaises(Stop):
             ls.run(self.space, sleep)
         self.assertEqual([t.second for t in ticks], [41, 20, 20])
+
+
+class TestPageData(Case):
+    def live(self):
+        with open(self.space.live) as handle:
+            return json.load(handle)
+
+    def test_chart_shows_the_newest_session_with_the_scanners_scores(self):
+        self.now = at(10, 5)
+        bars = bars_until(self.now)
+        entries = [
+            {"ts": bars[-2].ts.isoformat(), "evaluated": False,
+             "gate": "throttle"},
+            {"ts": bars[-1].ts.isoformat(), "evaluated": True, "gate": None,
+             "call_score": 3.5, "put_score": 8.95,
+             "levels": {"pdh": 731.0, "poc": 1.0}}]
+        got = live_page.chart(bars, entries)
+        self.assertEqual((got["date"], got["slots"], got["previous_close"]),
+                         ("2027-01-05", 78, 730.0))
+        self.assertEqual([row[0] for row in got["bars"]],
+                         [570 + 5 * n for n in range(7)])
+        self.assertEqual(got["bars"][-1][6:], [3.5, 8.95, None])
+        self.assertEqual(got["bars"][-2][6:], [None, None, "throttle"])
+        self.assertEqual(got["levels"], {"pdh": 731.0, "pdl": None,
+                                         "orb_high": None, "orb_low": None})
+
+    def test_a_chart_fault_never_costs_a_scan(self):
+        with mock.patch.object(live_page, "chart", side_effect=KeyError), \
+                contextlib.redirect_stderr(io.StringIO()) as told:
+            result = self.space.tick()
+        self.assertEqual(result["scan"]["errors"], {})
+        self.assertEqual(len(self.space.newest), 3)
+        self.assertIn("chart SPY", told.getvalue())
+
+    def test_a_page_fault_still_writes_the_running_figures(self):
+        with mock.patch.object(live_page, "rule", side_effect=KeyError), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.space.tick()
+        self.assertEqual(self.live()["signals"], 0)
+        self.assertNotIn("rule", self.live())
+
+    def test_market_times(self):
+        for now, is_open, opens in (
+                (at(10, 0), True, "2027-01-05T09:30"),
+                (at(8, 0), False, "2027-01-05T09:30"),
+                (at(16, 0), False, "2027-01-06T09:30"),
+                (at(17, 0, day=date(2027, 1, 15)), False,
+                 "2027-01-19T09:30")):         # weekend and a holiday
+            got = live_page.market(now)
+            self.assertEqual((got["open"], got["opens_at"][:16]),
+                             (is_open, opens))
+
+    def test_bars_in_time_missed_and_waiting(self):
+        for minute in (50, 55):
+            self.now = at(9, minute)
+            self.space.tick()
+        self.now = at(10, 7)
+        got = live_page.coverage(self.space.ledger, self.now)
+        self.assertEqual((got["date"], len(got["bars"])),
+                         ("2027-01-05", 69))
+        self.assertEqual(got["bars"][:5],
+                         ["in_time", "in_time", "missed", "waiting",
+                          "waiting"])
+
+    def test_a_day_nobody_ran_is_not_shown_as_missed(self):
+        self.now = at(20, 0)
+        self.space.tick()
+        got = live_page.coverage(self.space.ledger, self.now)
+        self.assertEqual((got["date"], set(got["bars"])),
+                         ("2027-01-06", {"waiting"}))
+        self.now = at(9, 50, day=date(2027, 1, 6))
+        self.space.tick()
+        got = live_page.coverage(self.space.ledger, at(
+            20, 0, day=date(2027, 1, 6)))
+        self.assertEqual((got["date"], got["bars"].count("in_time")),
+                         ("2027-01-06", 1))
+
+    def test_rule_dates_match_the_rule(self):
+        self.now = at(3, 0, day=date(2026, 12, 31))
+        self.space.tick(ls.SYMBOLS)
+        self.assertEqual(self.live()["rule"]["due"], {
+            "40": "2027-03-02", "80": "2027-04-28", "160": "2027-08-23",
+            "240": "2027-12-15"})
+
+    def test_results_add_up_and_unpriced_trades_are_left_out(self):
+        self.space.tick()
+        conn = lf.sqlite3.connect(self.space.paper)
+        with conn:
+            conn.executemany(
+                "INSERT INTO positions (symbol,signal_ts,direction,"
+                "ledger_id,option_ticker,stop,tp1,risk,opened_at,"
+                "entry_spot,entry_ask,status,closed_at,pnl_usd) VALUES "
+                "('SPY',?,'CALL',1,'x',1,1,1,'',1,1,?,?,?)",
+                [("a", "closed", "1", 50.5), ("b", "unpriced", "2", None),
+                 ("c", "closed", "3", -20.25)])
+        conn.close()
+        got = live_page.history(self.space.paper, self.now)["results"]
+        self.assertEqual([r["running_usd"] for r in got], [50.5, 30.25])
+
+    def test_the_page_module_cannot_write_to_a_ledger(self):
+        self.space.tick()
+        with self.assertRaises(lf.sqlite3.OperationalError):
+            live_rule._read(self.space.ledger, "DELETE FROM signals")
+
+
+class TestCommands(Case):
+    def run_main(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(out):
+            code = ls.main([*argv, "--home", self.home])
+        return code, out.getvalue()
+
+    def test_every_command_is_explained(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(ls.main([]), 0)
+        for name in ls.COMMANDS:
+            self.assertIn(f"  {name} ", out.getvalue())
+
+    def test_status(self):
+        code, told = self.run_main("status")
+        self.assertEqual((code, "not running" in told), (1, True))
+        with self.space.only_one(), \
+                mock.patch.object(ls, "_power", return_value=None):
+            self.assertEqual(self.run_main("status"),
+                             (0, "SubMOA is starting\n"))
+            self.space.tick()
+            code, told = self.run_main("status")
+            self.assertEqual(code, 0)
+            for part in (f"SubMOA {ls.VERSION} is running", "US market ",
+                         "Last update 5 Jan, 16:05", "No open position",
+                         "No paper trade has closed yet"):
+                self.assertIn(part, told)
+            with open(self.space.live) as handle:
+                live = json.load(handle)
+            live.update(open_position={
+                "option_ticker": "+SPY.05JAN2027.P730"},
+                open_position_usd=-12.3)
+            live["paper"].update(closed=2, total_usd_one_contract=5)
+            ls.write_json(self.space.live, live)
+            told = self.run_main("status")[1]
+            self.assertIn("Open: SPY 730 put, -12.30 USD if sold now", told)
+            self.assertIn("Paper trades closed: 2, total +5.00 USD", told)
+
+    def test_stop_when_nothing_runs(self):
+        self.assertEqual(self.run_main("stop"), (0, "SubMOA is not running\n"))
+
+    def test_an_older_copy_is_named_not_killed(self):
+        with self.space.only_one(), mock.patch("os.kill") as kill:
+            with open(self.space.lock, "w"):
+                pass
+            code, told = self.run_main("stop")
+        kill.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("pkill", told)
+
+    def test_the_lock_names_the_running_process_and_survives_a_second(self):
+        with self.space.only_one():
+            with self.assertRaises(SystemExit), \
+                    ls.Space(self.home).only_one():
+                pass
+            self.assertEqual(self.space.running(), os.getpid())
+        self.assertIsNone(self.space.running())
+
+    def test_stop_ends_a_real_process(self):
+        code = ("import signal, sys, time, live_space as ls\n"
+                "space = ls.Space(sys.argv[1])\n"
+                "with space.only_one():\n"
+                "    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                "    print('up', flush=True)\n"
+                "    time.sleep(60)\n")
+        child = subprocess.Popen([sys.executable, "-c", code, self.home],
+                                 cwd=lf.HERE, stdout=subprocess.PIPE)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.kill)
+        child.stdout.readline()
+        self.assertEqual(self.space.running(), child.pid)
+        self.assertEqual(self.run_main("stop"),
+                         (0, "SubMOA has stopped\n"))
+        self.assertEqual(child.wait(5), 0)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import math
 import sqlite3
 import statistics
 import urllib.parse
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import live_forward as lf
 import live_paper as lp
@@ -25,6 +25,7 @@ MAX_BAR_DELAY = 5               # minutes after the bar's close
 STRICT_USD = 2.0                # one cent per share, each side
 FIRST_BAR = 9 * 60 + 45         # starts; it closes at 09:50 ET
 MISSING = ("no_live_option", "no_price")
+UTC = timezone.utc
 
 
 def _read(path, query, args=()):
@@ -43,8 +44,8 @@ def slots(day):
     return range(FIRST_BAR, last + 1, lf.BAR_MINUTES)
 
 
-def coverage(rows):
-    """{session: share of its bars received in time for SPY and QQQ}."""
+def received(rows):
+    """{session: {bar start: ETFs whose bar was received in time}}."""
     got = {}
     for row in rows:
         if row["symbol"] not in lp.TRADED or row["status"] == "error" \
@@ -56,9 +57,14 @@ def coverage(rows):
                 <= timedelta(minutes=MAX_BAR_DELAY):
             got.setdefault(bar.date(), {}).setdefault(
                 bar.hour * 60 + bar.minute, set()).add(row["symbol"])
+    return got
+
+
+def coverage(rows):
+    """{session: share of its bars received in time for SPY and QQQ}."""
     return {day: sum(len(bars.get(slot, ())) == len(lp.TRADED)
                      for slot in slots(day)) / len(slots(day))
-            for day, bars in got.items()}
+            for day, bars in received(rows).items()}
 
 
 def usd(trade):

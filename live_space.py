@@ -8,41 +8,40 @@ the main ledger: everything it writes is in one folder, live_data/.
 Its results are a separate series and are never pooled with the main
 one. Rules: docs/live-space.md.
 
-    submoa run      # scan, quotes and the page
-    submoa check    # test every data channel; records nothing
-    submoa alerts   # make or show the ntfy topic and send a test
-    submoa report   # running figures, not a verdict
-    submoa verdict  # the pass/fail rule, at its fixed looks only
-    submoa once     # one scan and one quote pass
+    submoa start    # start in the background and show the address
 
-Settings are KEY=VALUE lines in live_data/settings.env: NTFY_TOPIC, and
-NTFY_URL or NTFY_TOKEN if needed. Without a topic nothing is sent.
+The other commands are in COMMANDS below. Settings are KEY=VALUE lines
+in live_data/settings.env: NTFY_TOPIC, and NTFY_URL or NTFY_TOKEN if
+needed. Without a topic nothing is sent.
 """
 import argparse
 import contextlib
 import fcntl
-import functools
-import http.server
 import json
 import os
+import re
 import secrets
+import shutil
+import signal
 import sqlite3
+import subprocess
 import sys
-import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import live_forward as lf
+import live_page
 import live_paper
 import live_rule
 from data_quality import assess_bars, error_record
 from scanner import Config, scan
 
 HOME = os.path.join(lf.HERE, "live_data")
-PAGE = os.path.join(lf.HERE, "live_space.html")
 SYMBOLS = live_paper.SYMBOLS
+WARSAW = ZoneInfo("Europe/Warsaw")      # every time shown to the owner
 PORT = 8787
 AT_SECOND = 20          # act this long after each minute starts
 AFTER_CLOSE = 20        # minutes kept running to resolve the last trades
@@ -50,6 +49,21 @@ PAUSE_MINUTES = 15      # after Yahoo answers 429
 MIN_BARS = 80
 OPENING_CHECK = 9 * 60 + 40     # ET, minutes after midnight
 TROUBLE_MINUTES = 3     # failing this long sends one alert
+RECHECK_MINUTES = 30    # how often the page's channel list is renewed
+WAIT_SECONDS = 30       # for the space to start or stop
+LOW_BATTERY = 30        # percent, about one session on a laptop
+
+COMMANDS = {
+    "start": "start in the background and show the address",
+    "stop": "stop it",
+    "restart": "stop it and start it again",
+    "status": "is it running, and what is it doing",
+    "check": "test every data channel; records nothing",
+    "alerts": "make or show the ntfy topic and send a test",
+    "report": "running figures, not a verdict",
+    "verdict": "the pass/fail rule, at its fixed looks only",
+    "run": "run in this window until Ctrl+C",
+    "once": "one scan and one quote pass"}
 
 with open(os.path.join(lf.HERE, "VERSION")) as _handle:
     VERSION = _handle.read().strip()
@@ -57,6 +71,12 @@ with open(os.path.join(lf.HERE, "VERSION")) as _handle:
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+def warsaw(at):
+    """An ISO time as the owner reads it: 31 Dec, 15:30."""
+    moment = datetime.fromisoformat(at).astimezone(WARSAW)
+    return f"{moment.day} {moment:%b, %H:%M}"
 
 
 def write_json(path, data):
@@ -102,10 +122,13 @@ class Space:
                  quotes_from=live_paper.fetch_quotes,
                  vix_from=live_paper.fetch_vix):
         os.makedirs(home, exist_ok=True)
+        self.home = home
         self.ledger = os.path.join(home, "ledger.db")
         self.paper = os.path.join(home, "paper.db")
         self.state = os.path.join(home, "sniper_state.json")
         self.live = os.path.join(home, "live_paper.json")
+        self.chart = os.path.join(home, "chart.json")
+        self.log = os.path.join(home, "live.log")
         self.settings = os.path.join(home, "settings.env")
         self.lock = os.path.join(home, "space.lock")
         self.clock, self.bars_from = clock, bars_from
@@ -113,15 +136,31 @@ class Space:
         self.newest = {}               # symbol -> start of its last bar
         self.paused_until = None
         self.checked_on, self.port = None, PORT
+        self.battery_told_on = None
+        self.charts, self.rule = {}, None     # for the page only
+        self.channels = None                  # last channel check
 
     @contextlib.contextmanager
     def only_one(self):
-        with open(self.lock, "w") as handle:
+        with open(self.lock, "a+") as handle:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise SystemExit("The live space is already running")
+                raise SystemExit("SubMOA is already running") from None
+            handle.truncate(0)
+            handle.write(str(os.getpid()))
+            handle.flush()
             yield
+
+    def running(self):
+        """Process number of the running copy, or None."""
+        with open(self.lock, "a+") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return None
+            except BlockingIOError:
+                handle.seek(0)
+                return int(handle.read() or 0)
 
     def due(self, now):
         """Symbols whose newest completed bar has not arrived yet."""
@@ -155,6 +194,7 @@ class Space:
                     closed += lf.resolve_open(conn, symbol, bars)
                     lf.write_state_snapshot(conn, symbol, entries, bars)
                     self.newest[symbol] = bars[-1].ts
+                    self.draw(symbol, bars, entries)
                 except Exception as exc:  # logged, never a made-up bar
                     conn.rollback()
                     errors[symbol] = f"{type(exc).__name__}: {exc}"
@@ -169,6 +209,39 @@ class Space:
         finally:
             conn.close()
         return {"new": new, "closed": closed, "errors": errors}
+
+    def draw(self, symbol, bars, entries):
+        """Chart data. A fault here must never cost a signal."""
+        try:
+            self.charts[symbol] = live_page.chart(bars, entries)
+            write_json(self.chart, self.charts)
+        except Exception as exc:
+            print(f"chart {symbol}: {type(exc).__name__}: {exc}",
+                  file=sys.stderr, flush=True)
+
+    def page_data(self, now, scanned):
+        """Extra figures for the page, or none of them if one fails."""
+        try:
+            if scanned or self.rule is None:
+                self.rule = live_page.rule(self.ledger, self.paper, now)
+            return {"market": live_page.market(now), "rule": self.rule,
+                    "coverage": live_page.coverage(self.ledger, now),
+                    "channels": self.channels,
+                    **live_page.history(self.paper, now)}
+        except Exception as exc:
+            print(f"page: {type(exc).__name__}: {exc}", file=sys.stderr,
+                  flush=True)
+            return {}
+
+    def channels_old(self, now):
+        return self.channels is not None and now - datetime.fromisoformat(
+            self.channels["at"]) >= timedelta(minutes=RECHECK_MINUTES)
+
+    def check_channels(self):
+        rows = check(self, self.port)
+        self.channels = {"at": self.clock().isoformat(), "rows": [
+            row for row in rows if row[0] not in ("Page", "Ledger")]}
+        return rows
 
     def tick(self, symbols=None):
         """Scan whatever is due, then one quote pass."""
@@ -186,7 +259,8 @@ class Space:
                                    now.astimezone(lf.ET)),
                                "errors": passed["errors"],
                                **live_paper.report(self.ledger,
-                                                   self.paper)})
+                                                   self.paper),
+                               **self.page_data(now, bool(symbols))})
         return {"scan": scanned, "paper": passed}
 
 
@@ -194,27 +268,39 @@ class Space:
 # Alerts
 # --------------------------------------------------------------------------- #
 
+EXITS = {"TP1": "Target reached", "SL": "Stop reached",
+         "TIME": "Sold before the close"}
+
+
+def contract_name(ticker):
+    """+SPY.05JAN2027.C730 as SPY 730 call."""
+    symbol, _, strike = ticker.lstrip("+").split(".", 2)
+    return f"{symbol} {strike[1:]} {'call' if strike[0] == 'C' else 'put'}"
+
+
 def messages(passed):
     """(title, text) for a paper trade that closed or opened."""
     out, closed = [], passed["closed"]
     if closed:
-        contract = closed["option_ticker"].lstrip("+")
+        name = contract_name(closed["option_ticker"])
         out.append(
-            (f"Closed: {contract}", "No exit price was available")
+            (f"Closed: {name}", "No exit price was available. Paper trade.")
             if closed["status"] == "unpriced" else
-            (f"Closed: {contract} {closed['pnl_usd']:+.2f} USD",
-             f"{closed['exit_reason']}. Paid {closed['entry_ask']:.2f}, "
-             f"bid {closed['exit_bid']:.2f}, {closed['premium_return']:+.0%} "
-             f"after commission. Paper trade, one contract."))
+            (f"Closed: {name}, {closed['pnl_usd']:+.2f} USD",
+             f"{EXITS[closed['exit_reason']]}. Paid "
+             f"{closed['entry_ask']:.2f}, sold at {closed['exit_bid']:.2f}, "
+             f"{closed['premium_return']:+.0%} after commission. "
+             f"Paper trade, one contract."))
     for s in passed["signals"]:
         if s["decision"] == "opened":
             vix = f"VIX {s['vix']:.1f}" if s["vix"] else "VIX unknown"
             out.append((
-                f"{s['symbol']} {s['direction']}: "
-                f"{s['option_ticker'].lstrip('+')} at {s['option_ask']:.2f}",
-                f"ETF {s['spot']:.2f}, target {s['tp1']:.2f}, stop "
-                f"{s['stop']:.2f}. Bid {s['option_bid']:.2f}, {vix}, seen "
-                f"{s['lag_minutes']:.1f} min after the bar. Paper trade."))
+                f"Opened: {contract_name(s['option_ticker'])} at "
+                f"{s['option_ask']:.2f}",
+                f"{s['symbol']} {s['spot']:.2f}, target {s['tp1']:.2f}, "
+                f"stop {s['stop']:.2f}. Bid {s['option_bid']:.2f}, {vix}, "
+                f"seen {s['lag_minutes']:.1f} min after the bar. "
+                f"Paper trade, one contract."))
     return out
 
 
@@ -267,6 +353,12 @@ def notify(title, text, priority=3):
 # Channel check
 # --------------------------------------------------------------------------- #
 
+def ago(seconds):
+    return f"{seconds:.0f} s old" if seconds < 120 else \
+        f"{seconds / 60:.0f} min old" if seconds < 7200 else \
+        f"{seconds / 3600:.0f} h old"
+
+
 def _get(url):
     with urllib.request.urlopen(url, timeout=10) as response:
         return json.load(response)
@@ -279,7 +371,7 @@ def _bars(space):
         if len(bars) < MIN_BARS:
             return "problem", f"{symbol}: only {len(bars)} bars"
         newest.append(bars[-1].ts)
-    detail = f"newest bar {min(newest):%d %b %H:%M} ET"
+    detail = f"newest bar {warsaw(min(newest).isoformat())}"
     expected = last_bar(now)
     late = expected and min(newest) < expected \
         - timedelta(minutes=lf.BAR_MINUTES)
@@ -288,10 +380,9 @@ def _bars(space):
 
 def _vix(space):
     at, value = space.vix_from()
-    age = (space.clock() - datetime.fromisoformat(at)).total_seconds() / 60
-    late = lf.market_open(space.clock().astimezone(lf.ET)) and age > 30
-    return "problem" if late else "ok", \
-        f"{value:.2f}, {age:.0f} min old"
+    age = (space.clock() - datetime.fromisoformat(at)).total_seconds()
+    late = lf.market_open(space.clock().astimezone(lf.ET)) and age > 1800
+    return "problem" if late else "ok", f"{value:.2f}, {ago(age)}"
 
 
 def _quotes(space):
@@ -305,9 +396,7 @@ def _quotes(space):
     etf, option = age("etf_age_s"), age("option_age_s")
 
     def told(seconds):
-        return "no time stamp" if seconds is None else \
-            f"up to {seconds:.0f} s old" if seconds < 120 else \
-            f"up to {seconds / 60:.0f} min old"
+        return "no time stamp" if seconds is None else f"up to {ago(seconds)}"
     statuses = ", ".join(f"{q['symbol']} {q['status']}" for q in quotes)
     if not is_open:
         if any(q["status"] in ("no_price", "missing") for q in quotes):
@@ -348,6 +437,23 @@ def _alerts():
     return "ok", "server healthy, topic set"
 
 
+def _power():
+    """This Mac's battery, or None where there is none to report."""
+    try:
+        told = subprocess.run(["pmset", "-g", "batt"], capture_output=True,
+                              text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    charge = re.search(r"(\d+)%", told)
+    if charge is None:
+        return None
+    if "AC Power" in told:
+        return "ok", f"plugged in, battery {charge[1]}%"
+    return ("problem", f"battery {charge[1]}% and not charging; plug it in") \
+        if int(charge[1]) < LOW_BATTERY else \
+        ("ok", f"on battery, {charge[1]}% left")
+
+
 def _page(port):
     try:
         data = _get(f"http://127.0.0.1:{port}/live_paper.json")
@@ -355,7 +461,7 @@ def _page(port):
         return "unknown", "not running"
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, ConnectionRefusedError):
-            return "unknown", "not running; start it with: submoa run"
+            return "unknown", "not running; start it with: submoa start"
         raise
     return "ok", f"version {data['version']} at http://127.0.0.1:{port}"
 
@@ -369,6 +475,7 @@ def check(space, port=PORT):
         except Exception as exc:
             return [("problem", f"{type(exc).__name__}: {exc}")] * count
     etf, option = ask(lambda: _quotes(space), 2)
+    power = _power()
     return [(name, *answer) for name, answer in (
         ("Price bars (Yahoo)", ask(lambda: _bars(space))[0]),
         ("VIX (Yahoo)", ask(lambda: _vix(space))[0]),
@@ -376,7 +483,8 @@ def check(space, port=PORT):
         ("Option quotes (Freedom24)", option),
         ("Ledger", ask(lambda: _ledger(space))[0]),
         ("Alerts (ntfy)", ask(_alerts)[0]),
-        ("Page", ask(lambda: _page(port))[0]))]
+        ("Power (this Mac)", power),
+        ("Page", ask(lambda: _page(port))[0])) if answer]
 
 
 def check_text(rows):
@@ -385,45 +493,8 @@ def check_text(rows):
 
 
 # --------------------------------------------------------------------------- #
-# Page and loop
+# Loop
 # --------------------------------------------------------------------------- #
-
-class Pages(http.server.BaseHTTPRequestHandler):
-    """The page and the two state files, nothing else."""
-
-    def __init__(self, *args, files, **kwargs):
-        self.files = files
-        super().__init__(*args, **kwargs)
-
-    def do_GET(self):
-        path, kind = self.files.get(self.path.split("?")[0], (None, None))
-        try:
-            with open(path or os.devnull, "rb") as handle:
-                body = handle.read()
-        except FileNotFoundError:
-            path = None
-        self.send_response(200 if path else 404)
-        self.send_header("Content-Type", kind or "text/plain")
-        self.send_header("Content-Length", str(len(body) if path else 0))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        if path:
-            self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
-
-
-def serve(space, port=PORT):
-    """The page at http://127.0.0.1:PORT, reachable from here only."""
-    server = http.server.ThreadingHTTPServer(
-        ("127.0.0.1", port), functools.partial(Pages, files={
-            "/": (PAGE, "text/html; charset=utf-8"),
-            "/sniper_state.json": (space.state, "application/json"),
-            "/live_paper.json": (space.live, "application/json")}))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
 
 def log(result, now):
     """One line per event; quiet minutes print nothing."""
@@ -450,14 +521,22 @@ def minute(space, now):
     for title, text in messages(result["paper"]) if result["paper"] else ():
         tell(title, text, 4)
     local = now.astimezone(lf.ET)
-    if space.checked_on != local.date() \
-            and local.hour * 60 + local.minute >= OPENING_CHECK \
-            and lf.market_open(local):
-        space.checked_on = local.date()
-        rows = check(space, space.port)
-        bad = [name for name, state, _ in rows if state == "problem"]
-        tell(f"Opening check: {', '.join(bad) if bad else 'all working'}",
-             check_text(rows), 4 if bad else 3)
+    first = space.checked_on != local.date() \
+        and local.hour * 60 + local.minute >= OPENING_CHECK
+    if lf.market_open(local) and (first or space.channels_old(now)):
+        rows = space.check_channels()
+        low = [detail for name, state, detail in rows
+               if name.startswith("Power") and state == "problem"]
+        if first:
+            space.checked_on = local.date()
+            bad = [name for name, state, _ in rows if state == "problem"]
+            tell(f"Opening check: {', '.join(bad) if bad else 'all working'}",
+                 check_text(rows), 4 if bad else 3)
+        elif low and space.battery_told_on != local.date():
+            tell("Plug the Mac in", f"{low[0].capitalize()}. SubMOA stops "
+                 "when the Mac does.", 4)
+        if low:
+            space.battery_told_on = local.date()
     problems = list(result["scan"]["errors"].values()) \
         + list((result["paper"] or {}).get("errors", ()))
     return "; ".join(problems) or None
@@ -489,19 +568,116 @@ def run(space, sleep=time.sleep):
         sleep((following - now).total_seconds())
 
 
+def start(space, port):
+    """Run in the background, awake while the lid is open."""
+    if space.running() is not None:
+        print(f"SubMOA is already running: http://127.0.0.1:{port}")
+        return 0
+    command = [sys.executable, os.path.join(lf.HERE, "submoa"), "run",
+               "--home", space.home, "--port", str(port)]
+    if shutil.which("caffeinate"):      # macOS: no idle sleep
+        command = ["caffeinate", "-i", *command]
+    with open(space.log, "a") as handle:
+        child = subprocess.Popen(command, stdin=subprocess.DEVNULL,
+                                 stdout=handle, stderr=handle,
+                                 start_new_session=True)
+    for _ in range(WAIT_SECONDS * 4):
+        time.sleep(.25)
+        if child.poll() is not None:
+            break
+        with contextlib.suppress(Exception):
+            state, _ = _page(port)
+            if state == "ok" and space.running():
+                print(f"SubMOA {VERSION} is running: "
+                      f"http://127.0.0.1:{port}")
+                return 0
+    print(f"SubMOA did not start. See {space.log}", file=sys.stderr)
+    return 1
+
+
+def stop(space):
+    pid = space.running()
+    if pid is None:
+        print("SubMOA is not running")
+        return 0
+    if not pid:
+        print("This copy was started by version 1.1.0 or older. Stop it "
+              "with: pkill -f 'submoa run'", file=sys.stderr)
+        return 1
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(WAIT_SECONDS * 4):
+        time.sleep(.25)
+        if space.running() is None:
+            print("SubMOA has stopped")
+            return 0
+    print("SubMOA is still finishing; try again", file=sys.stderr)
+    return 1
+
+
+def status(space, port):
+    """What `submoa status` prints. Reads the page's own figures."""
+    if space.running() is None:
+        print("SubMOA is not running. Start it with: submoa start")
+        return 1
+    try:
+        with open(space.live) as handle:
+            live = json.load(handle)
+    except FileNotFoundError:
+        print("SubMOA is starting")
+        return 0
+    market = live_page.market(space.clock())
+    held, usd = live["open_position"], live["open_position_usd"]
+    lines = [
+        f"SubMOA {live['version']} is running: http://127.0.0.1:{port}",
+        "US market open, closes " + warsaw(market["closes_at"])
+        if market["open"] else
+        "US market closed, opens " + warsaw(market["opens_at"]),
+        f"Last update {warsaw(live['updated_at'])}",
+        "No open position" if not held else
+        f"Open: {contract_name(held['option_ticker'])}" + (
+            "" if usd is None else f", {usd:+.2f} USD if sold now"),
+        f"Paper trades closed: {live['paper']['closed']}, "
+        f"total {live['paper']['total_usd_one_contract']:+.2f} USD"
+        if live["paper"]["closed"] else "No paper trade has closed yet"]
+    power = _power()
+    if power:
+        lines.append(f"Power: {power[1]}")
+    lines += [f"Problem: {error}" for error in live["errors"]]
+    print("\n".join(lines))
+    return 0
+
+
+def usage():
+    lines = [f"  {name:9}{text}" for name, text in COMMANDS.items()]
+    return "Commands:\n" + "\n".join(lines)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="submoa",
-                                 description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="submoa", description=__doc__.splitlines()[0], epilog=usage(),
+        usage="submoa COMMAND [--home FOLDER] [--port PORT]",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version",
                     version=f"SubMOA {VERSION}")
-    ap.add_argument("command", choices=("run", "check", "alerts", "report",
-                                        "verdict", "once"))
-    ap.add_argument("--home", default=HOME)
-    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("command", nargs="?", choices=COMMANDS,
+                    metavar="COMMAND", help="one of the commands below")
+    ap.add_argument("--home", default=HOME, help="data folder")
+    ap.add_argument("--port", type=int, default=PORT, help="page port")
     args = ap.parse_args(argv)
-    space = Space(args.home)
+    if not args.command:
+        ap.print_help()
+        return 0
+    space = Space(os.path.abspath(args.home))
     space.port = args.port
     load_settings(space.settings)
+    if args.command == "start":
+        return start(space, args.port)
+    if args.command == "stop":
+        return stop(space)
+    if args.command == "restart":
+        return stop(space) or start(space, args.port)
+    if args.command == "status":
+        return status(space, args.port)
     if args.command == "check":
         rows = check(space, args.port)
         for name, state, detail in rows:
@@ -533,10 +709,13 @@ def main(argv=None):
             result = space.tick(SYMBOLS)
             print(json.dumps(result, indent=2, default=str))
             return 1 if result["scan"]["errors"] else 0
-        serve(space, args.port)
-        print(f"Live space: http://127.0.0.1:{args.port}", flush=True)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        live_page.serve(space, args.port)
+        print(f"SubMOA {VERSION}: http://127.0.0.1:{args.port}", flush=True)
         with contextlib.suppress(KeyboardInterrupt):
             space.tick(SYMBOLS)        # show the last session right away
+            space.check_channels()
+            space.tick([])
             run(space)
     return 0
 
