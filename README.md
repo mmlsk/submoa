@@ -12,9 +12,8 @@ financial advice.
 
 ![The SubMOA page with an open paper trade, price bars, scores and results](docs/img/page.png)
 
-<sub>Example screen: real price bars from 28 to 30 December 2026, replayed
-through the program. Option prices are modelled, so the results shown are
-not real.</sub>
+<sub>Example screen: real price bars and scores from 31 December 2026. The
+paper trades and their results are made up.</sub>
 
 ## Start
 

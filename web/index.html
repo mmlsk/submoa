@@ -3,70 +3,59 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171719">
+<meta name="theme-color" content="#121311">
 <title>SubMOA</title>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
-<link rel="preload" href="/public-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/barlow-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <h1><img src="/mark.svg" alt="" width="24" height="24">SubMOA</h1>
+  <h1>
+    <svg viewBox="0 0 26 26" width="26" height="26" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.5"><circle cx="13" cy="13" r="9.5"/><path d="M13 1.5V6M13 20v4.5M1.5 13H6M20 13h4.5"/></g><circle cx="13" cy="13" r="2.4" fill="var(--signal)"/></svg>
+    SubMOA
+  </h1>
   <div class="status" id="status">Loading</div>
 </header>
 <div class="alert" id="alert" role="status"></div>
 <main id="main" hidden>
-  <section class="panel position" id="position" aria-label="Paper position"></section>
+  <section class="state" id="state" aria-label="Now"></section>
 
-  <section class="panel wide" aria-label="Price and score">
-    <div class="tabs" id="tabs" role="tablist" aria-label="ETF"></div>
+  <section class="panel day" id="day" aria-label="Scores and today's chart">
+    <div class="rulers" id="rulers" role="tablist" aria-orientation="vertical" aria-label="Score of each ETF"></div>
+    <div class="axis" id="axis" aria-hidden="true"></div>
     <div id="view" role="tabpanel">
       <div class="readout" id="readout" aria-live="polite"></div>
       <div class="chart" id="price" tabindex="0" role="img"></div>
     </div>
   </section>
 
-  <section class="panel narrow" aria-label="Score by condition">
-    <div class="head"><h2>Score by condition</h2><span id="score-at"></span></div>
+  <section class="panel conditions" id="conditions" aria-label="Score by condition">
+    <div class="head"><h2 id="score-title">Score by condition</h2><span id="score-at"></span></div>
     <div id="components"></div>
   </section>
 
-  <section class="panel wide" aria-label="Paper results">
+  <section class="panel ledger" id="ledger" aria-label="Signals and paper trades">
+    <div class="head"><h2>Signals and paper trades</h2><span id="ledger-note"></span></div>
+    <div id="outcomes"></div>
+    <div id="signals"></div>
+  </section>
+
+  <section class="panel results" aria-label="Paper results">
     <div class="head"><h2>Paper results</h2><span id="results-note"></span></div>
     <div class="chart" id="results" role="img"></div>
+    <dl class="facts" id="results-facts"></dl>
   </section>
 
-  <section class="panel narrow" aria-label="What happened to each signal">
-    <div class="head"><h2>What happened to each signal</h2><span id="funnel-note"></span></div>
-    <div id="funnel"></div>
-  </section>
-
-  <section class="panel full" aria-label="Pass or fail test">
+  <section class="test" aria-label="Pass or fail test">
     <div class="head"><h2>Pass or fail test</h2><span id="rule-note"></span></div>
     <div class="chart" id="rule" role="img"></div>
-    <p class="faint">One block is one counted session. The result is judged only at the four marks.</p>
   </section>
 
-  <section class="panel wide" aria-label="Price bars received">
-    <div class="head"><h2>Price bars received</h2><span id="coverage-note"></span></div>
-    <div class="chart" id="coverage" role="img"></div>
-    <div class="head second"><h2>VIX</h2><span id="vix-note"></span></div>
-    <div class="chart" id="vix" role="img"></div>
-  </section>
-
-  <section class="panel narrow" aria-label="Data channels">
+  <section class="channels" aria-label="Data channels">
     <div class="head"><h2>Data channels</h2><span id="channels-note"></span></div>
     <ul id="channels"></ul>
-  </section>
-
-  <section class="full" aria-label="Signals">
-    <h2 class="title">Signals</h2>
-    <div class="scroll" id="signals" tabindex="0"></div>
-  </section>
-
-  <section class="full" aria-label="Paper trades">
-    <h2 class="title">Paper trades</h2>
-    <div class="scroll" id="trades" tabindex="0"></div>
   </section>
 </main>
 <footer id="notes"></footer>

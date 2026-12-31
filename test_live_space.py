@@ -329,7 +329,10 @@ class TestAlertsAndPage(Case):
             page = response.read().decode()
         linked = re.findall(r'(?:src|href)="(/[^"]+)"', page)
         self.assertGreaterEqual(len(linked), 4)
-        for path in (*linked, "/live_paper.json", "/chart.json",
+        with urllib.request.urlopen(base + "/style.css") as response:
+            fonts = re.findall(r'url\("(/[^"]+)"\)', response.read().decode())
+        self.assertEqual(len(fonts), 3)
+        for path in (*linked, *fonts, "/live_paper.json", "/chart.json",
                      "/sniper_state.json?t=1"):
             with urllib.request.urlopen(base + path) as response:
                 self.assertTrue(response.read())
@@ -461,6 +464,8 @@ class TestPageData(Case):
         self.assertEqual(self.live()["rule"]["due"], {
             "40": "2027-03-02", "80": "2027-04-28", "160": "2027-08-23",
             "240": "2027-12-15"})
+        self.assertEqual(self.live()["rule"]["starts_at"],
+                         "2027-01-04T09:30:00-05:00")
 
     def test_results_add_up_and_unpriced_trades_are_left_out(self):
         self.space.tick()

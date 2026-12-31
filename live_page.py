@@ -114,7 +114,7 @@ def rule(ledger, paper, now):
             if count in live_rule.LOOKS:
                 due[count] = day.isoformat()
         day += timedelta(days=1)
-    out["due"] = due
+    out["due"], out["starts_at"] = due, _at(live_rule.START, OPEN).isoformat()
     return out
 
 
@@ -174,7 +174,8 @@ def files(space):
                ("/app.js", "text/javascript; charset=utf-8"),
                ("/style.css", "text/css; charset=utf-8"),
                ("/mark.svg", "image/svg+xml"),
-               ("/public-sans.woff2", "font/woff2"))}
+               *((f"/barlow-{weight}.woff2", "font/woff2")
+                 for weight in (400, 500, 600)))}
     return {"/": (os.path.join(WEB, "index.html"),
                   "text/html; charset=utf-8"), **web,
             "/sniper_state.json": (space.state, "application/json"),
