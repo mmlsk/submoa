@@ -226,8 +226,9 @@ function drawPrice() {
         const free = t.pnl_usd > 0 ? t.stop : t.tp1, below = free < t.entry_spot, middle = from + wide / 2;
         const label = y(free) + (below ? 15 : -6), near = chart.bars.filter((b) => Math.abs(g.x(b[0] + 2.5) - middle) < 26);
         const crossed = near.some((b) => Math.abs(y(b[5]) - (label - 5)) < 11);
-        results += crossed ? text(from + wide + 6, y(free) + (below ? -4 : 12), signed(t.pnl_usd), `class="halo ${tone(t.pnl_usd)}"`)
-          : text(middle, label, signed(t.pnl_usd), `text-anchor="middle" class="halo ${tone(t.pnl_usd)}"`);
+        const inside = y(free) + (below ? -4 : 13);
+        results += crossed && wide < 44 ? text(from + wide + 6, inside, signed(t.pnl_usd), `class="halo ${tone(t.pnl_usd)}"`)
+          : text(middle, crossed ? inside : label, signed(t.pnl_usd), `text-anchor="middle" class="${crossed ? "" : "halo "}${tone(t.pnl_usd)}"`);
       }
       if (exit != null) results += line(from, y(t.entry_spot), from + wide, y(exit), 'stroke="var(--text)" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"');
     }
