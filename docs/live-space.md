@@ -108,7 +108,7 @@ export was recorded every 15 seconds, 88 times, beside other sources:
 | Cboe's own SPY and QQQ trades | Median gap USD 0.03 and 0.05 at the same second; 0.16 and 0.22 if shifted by 30 seconds, more beyond that |
 | The SPY and QQQ price implied by the options, against Cboe | Median gap USD 0.02 and 0.05 at the same second |
 | One-minute trades of nine same-day options (Yahoo, OPRA, read 15 minutes later) | 223 of 248 quotes within a cent of that minute's trades; 160 of 284 if shifted by one minute, 96 of 788 by fifteen |
-| Open interest of 19 SPY contracts (Barchart, through Mboum) | 18 identical; the other equals the day before |
+| Open interest of 19 SPY contracts (Mboum) | 18 identical; the other equals the day before |
 
 So the quotes are real and undelayed: option quotes were a median 3
 seconds old, at most 15. Of the 25 misses, 15 are one deep contract that
