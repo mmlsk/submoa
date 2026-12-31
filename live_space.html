@@ -154,7 +154,7 @@ function draw(state, live) {
         `<span class="${tone}">${text}</span> <span class="faint">${s.lag_minutes < 60 ? `${num(s.lag_minutes, 1)} min` : `${num(s.lag_minutes / 60, 1)} h`}</span>`,
         DECISION[s.decision], contract(s.option_ticker),
         s.option_bid == null ? "–" : `${num(s.option_bid)} / ${num(s.option_ask)}`, num(s.vix, 1)]; }),
-    "No signals yet. A signal needs a score of 9 out of 13.");
+    `No signals since recording started${state.forward_start_utc ? ` on ${when(state.forward_start_utc, true)}` : ""}. Earlier ones are not added. A signal needs a score of 9 out of 13.`);
   $("trades").innerHTML = table([["Opened"], ["Contract"], ["Paid", "num"], ["Sold", "num"], ["Exit"], ["Result", "num"]],
     live.recent_positions.slice(0, 12).map((p) => [when(p.opened_at, true), contract(p.option_ticker), num(p.entry_ask), num(p.exit_bid),
       p.status === "open" ? "Open" : p.status === "unpriced" ? "No exit price" : `${EXIT[p.exit_reason]} ${when(p.closed_at)}`,
