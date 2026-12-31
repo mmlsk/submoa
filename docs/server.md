@@ -76,7 +76,8 @@ sudo submoa backup       # sends one now
 
 Every copy gets its own folder, named after its New York time. The server
 cannot change or delete what it has sent, so a fault on it cannot either.
-The bucket keeps every copy, about 0.25 MB each at the start. To restore, download a folder that has a `manifest.json` and use
+The bucket keeps every copy, about 0.25 MB each at the start. To restore,
+download a folder that has a `manifest.json` and use
 `submoa restore FOLDER`.
 
 Elsewhere, point `BACKUP_DIR` in `/var/lib/submoa/settings.env` to storage
