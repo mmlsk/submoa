@@ -230,18 +230,34 @@ class TestLabels(Case):
                              hashlib.sha256(handle.read()).hexdigest())
 
 
-class TestOnePosition(Case):
-    def test_spy_and_qqq_share_one_slot_and_iwm_is_only_recorded(self):
+class TestPositions(Case):
+    def test_one_per_etf_and_iwm_is_only_recorded(self):
         for symbol in ("IWM", "QQQ", "SPY"):
             self.signal(symbol)
         self.step()
         self.assertEqual(
             {r["symbol"]: r["decision"] for r in self.table("signals")},
-            {"SPY": "opened", "QQQ": "position_open",
-             "IWM": "observe_only"})
-        self.assertEqual(len(self.table("positions")), 1)
+            {"SPY": "opened", "QQQ": "opened", "IWM": "observe_only"})
+        self.now = at(10, 10, 20)
+        self.signal("SPY", ts=at(10, 5))
+        self.assertEqual(self.step()["signals"][0]["decision"],
+                         "position_open")
+        self.assertEqual([p["symbol"] for p in self.table("positions")],
+                         ["SPY", "QQQ"])
 
-    def test_database_refuses_a_second_open_position(self):
+    def test_each_position_has_its_own_exit(self):
+        self.signal("SPY")
+        self.signal("QQQ")
+        self.step()
+        self.now, self.spot["QQQ"] = at(10, 15, 20), 668.0
+        self.assertEqual([(p["symbol"], p["exit_reason"])
+                          for p in self.step()["closed"]], [("QQQ", "SL")])
+        got = lp.report(self.ledger, self.db)["open_positions"]
+        self.assertEqual([(p["symbol"], p["mark"]["spot"], p["best_bid"],
+                           p["usd_now"]) for p in got],
+                         [("SPY", 730.0, 1.50, -3.3)])
+
+    def test_database_refuses_a_second_one_in_the_same_etf(self):
         self.signal()
         self.step()
         conn = lp.connect(self.db)
@@ -250,16 +266,96 @@ class TestOnePosition(Case):
             conn.execute(
                 "INSERT INTO positions (symbol,signal_ts,direction,ledger_id,"
                 "option_ticker,stop,tp1,risk,opened_at,entry_spot,entry_ask)"
-                " VALUES ('QQQ','x','CALL',2,'x',1,1,1,'x',1,1)")
+                " VALUES ('SPY','x','CALL',2,'x',1,1,1,'x',1,1)")
+
+    def test_a_database_from_the_first_rules_is_taken_over(self):
+        conn = lp.connect(self.db)
+        with conn:
+            conn.executescript(
+                "DROP INDEX one_open_per_etf; DROP TABLE twins;"
+                "CREATE UNIQUE INDEX one_open_position ON positions(status) "
+                "WHERE status='open';")
+        conn.close()
+        self.signal("SPY")
+        self.signal("QQQ")
+        self.step()
+        self.assertEqual(len(self.table("positions")), 2)
 
     def test_slot_is_free_again_in_the_pass_that_closes(self):
         self.signal()
         self.step()
         self.now, self.spot["SPY"] = at(10, 15, 20), 731.0
-        self.signal("QQQ", ts=at(10, 10))
+        self.signal("SPY", ts=at(10, 10), entry=731.0, stop=730.0,
+                    tp1=732.0)
         self.step()
         self.assertEqual([p["status"] for p in self.table("positions")],
                          ["closed", "open"])
+
+
+class TestExpiry(Case):
+    def test_next_session_day_skips_weekends_and_holidays(self):
+        for day, end in ((date(2026, 12, 31), date(2027, 1, 4)),
+                         (date(2027, 1, 5), date(2027, 1, 6)),
+                         (date(2027, 1, 15), date(2027, 1, 19)),
+                         (date(2027, 3, 25), date(2027, 3, 29))):
+            self.assertEqual(lp.expiry(day), end)
+
+    def test_it_is_one_to_four_days_away_all_year(self):
+        for n in range(365):
+            day = date(2027, 1, 1) + timedelta(n)
+            if lp._is_session_day(day):
+                self.assertIn((lp.expiry(day) - day).days, (1, 2, 3, 4))
+
+    def test_expiry_is_read_from_the_contract_name(self):
+        for day in (date(2027, 1, 4), date(2027, 12, 31)):
+            self.assertEqual(lp.expires(lp.contract_pair(
+                "QQQ", "PUT", 669.0, day)[0]), day)
+
+    def test_position_is_in_the_next_expiry_and_its_twin_in_todays(self):
+        self.signal()
+        self.step()
+        self.assertEqual(self.table("positions")[0]["option_ticker"],
+                         "+SPY.06JAN2027.C730")
+        twin = self.table("twins")[0]
+        self.assertEqual((twin["option_ticker"], twin["option_status"],
+                          twin["entry_ask"]),
+                         ("+SPY.05JAN2027.C730", "live", 1.52))
+
+
+class TestTwin(Case):
+    TWIN = "+SPY.05JAN2027.C730"
+
+    def test_both_are_sold_in_the_same_pass(self):
+        self.signal()
+        self.step()
+        self.now, self.spot["SPY"], self.option = at(10, 20), 731.0, (2, 2.02)
+        self.override[self.TWIN] = raw(2.30, 2.31, self.now)
+        self.step()
+        self.assertAlmostEqual(self.table("positions")[0]["pnl_usd"], 46.7)
+        self.assertAlmostEqual(self.table("twins")[0]["pnl_usd"], 76.7)
+        self.assertEqual(
+            lp.report(self.ledger, self.db)["beside_same_day"],
+            {"pairs": 1, "next_day_usd": 46.7, "same_day_usd": 76.7})
+
+    def test_a_twin_without_a_price_never_touches_the_position(self):
+        self.override[self.TWIN] = None
+        self.signal()
+        self.step()
+        self.assertEqual((self.table("twins")[0]["option_status"],
+                          self.table("twins")[0]["entry_ask"]),
+                         ("missing", None))
+        self.now, self.spot["SPY"] = at(10, 20), 731.0
+        self.step()
+        self.assertEqual(self.table("positions")[0]["status"], "closed")
+        self.assertEqual(lp.report(self.ledger, self.db)
+                         ["beside_same_day"]["pairs"], 0)
+
+    def test_a_good_twin_does_not_open_a_position_on_its_own(self):
+        self.override["+SPY.06JAN2027.C730"] = None
+        self.signal()
+        self.assertEqual(self.step()["signals"][0]["decision"],
+                         "no_live_option")
+        self.assertEqual(self.table("twins"), [])
 
 
 class TestExits(Case):
@@ -329,16 +425,28 @@ class TestExits(Case):
         self.spot["SPY"] = 730.0       # the exit decision stands
         self.assertEqual(self.position()["exit_reason"], "TP1")
         self.now = at(9, 40, day=date(2027, 1, 6))
+        self.assertEqual(self.position()["status"], "open")
+        self.now = at(9, 40, day=date(2027, 1, 7))    # it has expired
         got = self.position()
         self.assertEqual((got["status"], got["pnl_usd"]),
                          ("unpriced", None))
+
+    def test_after_an_outage_it_is_sold_the_next_day_if_there_is_a_bid(self):
+        ticker = self.table("positions")[0]["option_ticker"]
+        self.now = at(9, 40, day=date(2027, 1, 6))
+        self.override[ticker] = raw(0, .05, self.now)
+        self.assertEqual(self.position()["status"], "open")
+        self.override[ticker] = raw(.80, .82, self.now)
+        got = self.position()
+        self.assertEqual((got["status"], got["exit_reason"],
+                          got["exit_bid"]), ("closed", "TIME", .80))
 
     def test_marks_are_kept_while_open(self):
         self.position()
         mark = self.table("marks")[0]
         self.assertEqual((mark["spot"], mark["bid"]), (730.0, 1.50))
         self.assertEqual(lp.report(self.ledger, self.db)
-                         ["open_position_usd"], -3.3)
+                         ["open_positions"][0]["usd_now"], -3.3)
 
 
 class TestFeedAndReport(Case):
@@ -381,7 +489,7 @@ class TestFeedAndReport(Case):
         got = lp.check(lambda: self.now, self.quotes)
         self.assertFalse(got["market_open"])
         self.assertEqual(got["quotes"][0]["contract"],
-                         "+SPY.04JAN2027.C730")
+                         "+SPY.05JAN2027.C730")
         self.assertFalse(os.path.exists(self.db))
 
     def test_check_without_overnight_bids_uses_the_last_trade(self):
@@ -391,7 +499,7 @@ class TestFeedAndReport(Case):
         self.now = at(20, 30)
         row = lp.check(lambda: self.now, self.quotes)["quotes"][0]
         self.assertEqual((row["etf"], row["etf_quoted"]), (730.0, False))
-        self.assertEqual(row["contract"], "+SPY.06JAN2027.C730")
+        self.assertEqual(row["contract"], "+SPY.07JAN2027.C730")
         self.now = at(11, 0)           # no such fallback in the session
         row = lp.check(lambda: self.now, self.quotes)["quotes"][0]
         self.assertEqual((row["etf"], row["status"]), (None, "no_price"))

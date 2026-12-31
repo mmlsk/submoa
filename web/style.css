@@ -55,7 +55,10 @@ main[hidden] { display: none; }
 .figure { margin: 6px 0 8px; font-size: 42px; font-weight: 500; line-height: 1; letter-spacing: -.02em; white-space: nowrap; }
 .figure small { margin-left: 8px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
 .state p { margin: 0; color: var(--muted); text-wrap: pretty; }
-.state .chart { margin: 14px 0 10px; }
+.position { margin-top: 18px; }
+.position h3 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: inherit; font-weight: 500; }
+.position h3 > span { color: var(--faint); font-weight: 400; font-size: 14px; } .position h3 b { margin-left: auto; font-weight: 500; }
+.position .chart { margin: 10px 0; }
 .facts { display: flex; justify-content: space-between; gap: 16px; margin: 0; }
 .facts dt { color: var(--faint); font-size: 13px; } .facts dd { margin: 0; font-weight: 500; }
 .facts div:last-child:not(:first-child) { text-align: right; }
@@ -138,6 +141,7 @@ tbody .date th { font-weight: 500; font-size: 14px; color: var(--muted); height:
 tbody .date span { float: right; font-weight: 400; color: var(--faint); }
 td { color: var(--muted); }
 td.name, td.result { color: var(--text); font-weight: 500; }
+td.name small { margin-left: 8px; color: var(--faint); font-size: 13px; font-weight: 400; }
 td .up { color: var(--up); } td .down { color: var(--down); }
 .num { text-align: right; }
 .arrow { margin-right: 9px; vertical-align: 1px; }
@@ -147,12 +151,12 @@ td .up { color: var(--up); } td .down { color: var(--down); }
 .more:hover { color: var(--text); border-color: var(--faint); }
 .empty { padding: 14px 0 4px; color: var(--muted); max-width: 62ch; }
 .results .facts { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+#beside { margin: 12px 0 0; color: var(--muted); font-size: 14px; text-wrap: pretty; } #beside:empty { display: none; }
 
 ul { list-style: none; margin: 0; padding: 0; }
-#channels { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#channels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 18px; }
 #channels li { padding: 0 20px; border-left: 1px solid var(--rule); }
-#channels li:first-child { padding-left: 0; border-left: 0; }
-#channels li:last-child { padding-right: 0; }
+#channels li:nth-child(4n+1) { padding-left: 0; border-left: 0; }
 #channels b { display: block; font-weight: 500; }
 #channels small { display: block; color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
 footer { margin-top: 36px; color: var(--faint); max-width: 78ch; font-size: 14px; }
@@ -164,19 +168,16 @@ footer { margin-top: 36px; color: var(--faint); max-width: 78ch; font-size: 14px
 @media (max-width: 1290px) {
   main { grid-template: "state state" auto "day day" auto "ledger ledger" auto "conditions results" auto "test test" auto "channels channels" auto / minmax(0, 1fr) minmax(0, 1fr); }
   .state, .ledger { min-height: 0; }
-  .state.held { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--gap); }
-  .state.held > .chart { grid-area: 1 / 2 / 3 / 3; } .state.held > .facts { grid-area: 3 / 1 / 4 / 3; margin-top: 8px; }
-  #channels { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 18px; }
-  #channels li:nth-child(4) { padding-left: 0; border-left: 0; }
+  .state.held { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px var(--gap); }
+  .position { margin-top: 0; }
 }
 @media (max-width: 720px) {
   :root { --gap: 16px; }
   body { padding: 0 16px 32px; }
   header { padding: 16px 0; } .status { gap: 2px 14px; font-size: 14px; }
   .panel { padding: 16px; }
-  main, .state.held { display: flex; flex-direction: column; align-items: stretch; }
+  main { display: flex; flex-direction: column; align-items: stretch; }
   .conditions { order: 1; } .ledger { order: 2; } .results { order: 3; } .test { order: 4; } .channels { order: 5; }
-  .state .chart { margin: 14px 0 10px; }
   .figure { font-size: 38px; }
   .figure small { display: block; margin: 8px 0 0; line-height: 1.3; }
   .ruler { grid-template: "name price change told" 24px "track track track track" 28px / auto auto 1fr auto; height: 58px; column-gap: 10px; align-content: center; align-items: baseline; }

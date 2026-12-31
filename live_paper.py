@@ -1,18 +1,23 @@
-"""Live option quotes and one paper position, for the live space.
+"""Live option quotes and paper positions, for the live space.
 
 Reads the live space's own ledger (see live_space.py) and writes to a
 second database. Sends no orders and needs no account or key. Rules:
 docs/live-space.md.
 
 Each pass:
-  1. follows the open paper position with real option quotes;
+  1. follows each open paper position with real option quotes;
   2. gives each new signal a timing label, using only facts known when
      this pass first saw it. A signal found after its target or stop
      was hit is labelled so and left out of the statistics; its ledger
      row stays as it is;
-  3. records VIX, and the same-day contract's bid, ask and Greeks;
-  4. opens a paper position if none is open. SPY and QQQ share one
-     slot. IWM is recorded but not traded.
+  3. records VIX, and the bid, ask and Greeks of the contract that
+     expires on the next session day;
+  4. opens a paper position in it if that ETF has none open. SPY and QQQ
+     each have their own slot. IWM is recorded but not traded.
+
+Every position also has a twin: the contract that expires the same day,
+bought and sold in the same passes. It is there to be compared, and
+never decides anything.
 
 Quotes come from Freedom24's documented public export. An option quote
 is called live only if it is under a minute old and agrees with the
@@ -30,9 +35,9 @@ import premium_r as pr
 from live_forward import (BAR_MINUTES, ET, _is_session_day,
                           session_close_minutes)
 
-DEFINITION_VERSION = "live_paper_v1_2026-12-31"
-SYMBOLS = ("SPY", "QQQ", "IWM")     # also the same-bar priority order
-TRADED = ("SPY", "QQQ")             # one shared slot
+DEFINITION_VERSION = "live_paper_v2_2026-12-31"
+SYMBOLS = ("SPY", "QQQ", "IWM")     # also the order on the same bar
+TRADED = ("SPY", "QQQ")             # one position each
 MAX_LAG_MINUTES = 5.0               # bar close -> first seen with a price
 MAX_QUOTE_AGE = 60                  # seconds
 MAX_PARITY_GAP = 0.0005             # of ETF price, beyond half spreads
@@ -40,7 +45,7 @@ EXIT_BEFORE_CLOSE = 10              # minutes
 PAUSE_MINUTES = 15                  # after HTTP 403 or 429
 COMMISSION = pr.FREEDOM24_OPTION_COMMISSION_PER_CONTRACT  # USD per side
 MULTIPLIER = pr.OPTION_CONTRACT_MULTIPLIER
-RATE = pr.FALLBACK_RATE_INFO["rate"]  # parity only; same-day effect ~0.01%
+RATE = pr.FALLBACK_RATE_INFO["rate"]  # parity only
 
 QUOTES_URL = "https://tradernet.com/securities/export?tickers="
 VIX_URL = ("https://query1.finance.yahoo.com/v8/finance/chart/%5EVIX"
@@ -77,8 +82,14 @@ CREATE TABLE IF NOT EXISTS positions (
   pnl_usd REAL, premium_return REAL, move_r REAL,
   UNIQUE(symbol, signal_ts, direction)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_open_position
-  ON positions(status) WHERE status='open';
+DROP INDEX IF EXISTS one_open_position;   -- v1: one for both ETFs
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_etf
+  ON positions(symbol) WHERE status='open';
+CREATE TABLE IF NOT EXISTS twins (       -- the same-day contract beside it
+  position_id INTEGER PRIMARY KEY, option_ticker TEXT NOT NULL,
+  option_status TEXT NOT NULL,           -- entry_ask only if live
+  entry_ask REAL, exit_bid REAL, exit_age_s REAL, pnl_usd REAL
+);
 CREATE TABLE IF NOT EXISTS marks (
   position_id INTEGER NOT NULL, at TEXT NOT NULL,
   spot REAL, bid REAL, ask REAL, iv REAL, delta REAL, age_s REAL
@@ -153,6 +164,21 @@ def _fresh(quote):
 
 def _mid(quote):
     return (quote["bid"] + quote["ask"]) / 2
+
+
+def expiry(day):
+    """The next session day: one to four calendar days ahead."""
+    day += timedelta(days=1)
+    while not _is_session_day(day):
+        day += timedelta(days=1)
+    return day
+
+
+def expires(ticker):
+    """+SPY.05JAN2027.C730 as 2027-01-05."""
+    text = ticker.split(".")[1]
+    return datetime(int(text[5:]), MONTHS.index(text[2:5]) + 1,
+                    int(text[:2])).date()
 
 
 def contract_pair(symbol, direction, price, day):
@@ -263,8 +289,35 @@ def result(ask, bid):
     return round(received - paid, 2), round((received - paid) / paid, 4)
 
 
+def _sellable(option, day):
+    """Whether this quote may close a position from `day`.
+
+    A worthless option may stop updating, so an old quote from that day
+    is accepted and its age is stored. Refusing it would drop losing
+    trades. After an outage a later day's quote counts, if it has a bid.
+    """
+    if not option or option["bid"] is None or not option["ask"] \
+            or not 0 <= option["bid"] <= option["ask"] or not option["at"]:
+        return False
+    quoted = option["at"].astimezone(ET).date()
+    return quoted == day or quoted > day and option["bid"] > 0
+
+
+def close_twin(conn, pos, quotes, now):
+    """Sell the same-day contract in the pass that closed its position."""
+    twin = conn.execute("SELECT * FROM twins WHERE position_id=? AND "
+                        "entry_ask IS NOT NULL", (pos["id"],)).fetchone()
+    option = twin and parse_quote(quotes.get(twin["option_ticker"]), now)
+    if _sellable(option, _session(pos)):
+        conn.execute("UPDATE twins SET exit_bid=?,exit_age_s=?,pnl_usd=? "
+                     "WHERE position_id=?",
+                     (option["bid"], option["age"],
+                      result(twin["entry_ask"], option["bid"])[0],
+                      pos["id"]))
+
+
 def follow_position(conn, pos, quotes, ledger_status, now):
-    """Mark the open position and close it when a rule says so."""
+    """Mark one open position and close it when a rule says so."""
     day, sign = _session(pos), _sign(pos)
     etf = parse_quote(quotes.get(f"{pos['symbol']}.US"), now)
     option = parse_quote(quotes.get(pos["option_ticker"]), now)
@@ -290,11 +343,7 @@ def follow_position(conn, pos, quotes, ledger_status, now):
         return None
     conn.execute("UPDATE positions SET exit_reason=? WHERE id=?",
                  (reason, pos["id"]))
-    # A worthless option may stop updating, so an old quote is accepted
-    # here and its age is stored. Refusing it would drop losing trades.
-    if option and option["bid"] is not None and option["ask"] \
-            and 0 <= option["bid"] <= option["ask"] and option["at"] \
-            and option["at"].astimezone(ET).date() == day:
+    if _sellable(option, day):
         bid = option["bid"]
         move = sign * (spot - pos["entry_spot"]) / pos["risk"] \
             if spot is not None else None
@@ -305,7 +354,8 @@ def follow_position(conn, pos, quotes, ledger_status, now):
             (now.isoformat(), spot, bid, option["age"],
              *result(pos["entry_ask"], bid),
              None if move is None else round(move, 4), pos["id"]))
-    elif local.date() > day:           # the contract is gone
+        close_twin(conn, pos, quotes, now)
+    elif local.date() > expires(pos["option_ticker"]):
         conn.execute("UPDATE positions SET status='unpriced',closed_at=? "
                      "WHERE id=?", (now.isoformat(), pos["id"]))
     else:
@@ -334,11 +384,11 @@ def label_signal(conn, row, quotes, note, vix, now):
     else:
         spot = _mid(etf)
         ticker, opposite, strike = contract_pair(
-            row["symbol"], row["direction"], row["entry"], day)
+            row["symbol"], row["direction"], row["entry"], expiry(day))
         own = parse_quote(quotes.get(ticker), now)
         status, implied = option_check(
             own, parse_quote(quotes.get(opposite), now),
-            row["direction"], strike, spot, now, day)
+            row["direction"], strike, spot, now, expiry(day))
         out.update(spot=spot, option_ticker=ticker, option_status=status,
                    implied_spot=implied, vix_at=vix[0], vix=vix[1])
         if own:
@@ -353,20 +403,31 @@ def label_signal(conn, row, quotes, note, vix, now):
             out["timing"] = "on_time"
             if row["symbol"] not in TRADED:
                 out["decision"] = "observe_only"
-            elif conn.execute("SELECT 1 FROM positions WHERE "
-                              "status='open'").fetchone():
+            elif conn.execute("SELECT 1 FROM positions WHERE status='open' "
+                              "AND symbol=?", (row["symbol"],)).fetchone():
                 out["decision"] = "position_open"
             elif status != "live":
                 out["decision"] = "no_live_option"
             else:
                 out["decision"] = "opened"
-                conn.execute(
+                opened = conn.execute(
                     "INSERT INTO positions (symbol,signal_ts,direction,"
                     "ledger_id,option_ticker,stop,tp1,risk,opened_at,"
                     "entry_spot,entry_ask) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                     (*_key(row), row["id"], ticker, row["stop"],
                      row["tp1"], abs(row["entry"] - row["stop"]),
-                     now.isoformat(), spot, own["ask"]))
+                     now.isoformat(), spot, own["ask"])).lastrowid
+                ticker, opposite, _ = contract_pair(
+                    row["symbol"], row["direction"], row["entry"], day)
+                own = parse_quote(quotes.get(ticker), now)
+                status = option_check(
+                    own, parse_quote(quotes.get(opposite), now),
+                    row["direction"], strike, spot, now, day)[0]
+                conn.execute(
+                    "INSERT INTO twins (position_id,option_ticker,"
+                    "option_status,entry_ask) VALUES (?,?,?,?)",
+                    (opened, ticker, status,
+                     own["ask"] if status == "live" else None))
     conn.execute(
         f"INSERT INTO signals ({','.join(out)}) "
         f"VALUES ({','.join('?' * len(out))})", tuple(out.values()))
@@ -390,16 +451,20 @@ def _pass(conn, rows, clock, quotes_from, vix_from):
     seen = {_key(r) for r in conn.execute(
         "SELECT symbol,signal_ts,direction FROM signals")}
     new = [r for r in rows if _key(r) not in seen]
-    pos = conn.execute(
-        "SELECT * FROM positions WHERE status='open'").fetchone()
+    held = conn.execute(
+        "SELECT p.*,t.option_ticker AS twin FROM positions p LEFT JOIN "
+        "twins t ON t.position_id=p.id AND t.entry_ask IS NOT NULL "
+        "WHERE p.status='open' ORDER BY p.id").fetchall()
     fresh = [r for r in new
              if r["status"] == "open" and _lag(r, now) <= MAX_LAG_MINUTES]
-    tickers = [] if pos is None else [f"{pos['symbol']}.US",
-                                      pos["option_ticker"]]
+    tickers = [t for pos in held
+               for t in (f"{pos['symbol']}.US", pos["option_ticker"],
+                         pos["twin"]) if t]
     for row in fresh:
-        tickers += [f"{row['symbol']}.US", *contract_pair(
-            row["symbol"], row["direction"], row["entry"],
-            _session(row))[:2]]
+        day = _session(row)
+        tickers += [f"{row['symbol']}.US", *(
+            t for end in (expiry(day), day) for t in contract_pair(
+                row["symbol"], row["direction"], row["entry"], end)[:2])]
     quotes, error, vix, vix_error = {}, None, (None, None), None
     if tickers:
         quotes, error = _fetch(conn, list(dict.fromkeys(tickers)), now,
@@ -411,10 +476,9 @@ def _pass(conn, rows, clock, quotes_from, vix_from):
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         vix_error = f"VIX {type(exc).__name__}: {exc}"
     errors = [e for e in (error, vix_error) if e]
-    closed = None
-    if pos is not None:
-        status = {_key(r): r["status"] for r in rows}.get(_key(pos))
-        closed = follow_position(conn, pos, quotes, status, quoted)
+    status = {_key(r): r["status"] for r in rows}
+    closed = [done for pos in held if (done := follow_position(
+        conn, pos, quotes, status.get(_key(pos)), quoted))]
     return {"at": quoted.isoformat(), "closed": closed, "signals": [
         label_signal(conn, row, quotes, "; ".join(errors) or None
                      if row in fresh else None, vix, quoted)
@@ -426,7 +490,7 @@ def _pass(conn, rows, clock, quotes_from, vix_from):
 # --------------------------------------------------------------------------- #
 
 def check(clock, quotes_from=fetch_quotes):
-    """Same-day at-the-money pairs for each ETF. Records nothing.
+    """The at-the-money pair a signal would use now. Records nothing.
 
     ETF bids and asks are empty overnight, so a closed market falls back
     to the last trade to pick the strike.
@@ -439,6 +503,7 @@ def check(clock, quotes_from=fetch_quotes):
         day += timedelta(days=1)
     while not _is_session_day(day):
         day += timedelta(days=1)
+    day = expiry(day)
 
     def price(raw, now):
         quote = parse_quote(raw, now)
@@ -477,9 +542,11 @@ def report(ledger, db):
             "SELECT * FROM signals ORDER BY first_seen_at, signal_ts")]
         positions = [dict(r) for r in conn.execute(
             "SELECT * FROM positions ORDER BY id")]
-        mark = conn.execute("SELECT m.* FROM marks m JOIN positions p ON "
-                            "p.id=m.position_id WHERE p.status='open' "
-                            "ORDER BY m.rowid DESC LIMIT 1").fetchone()
+        marks = [dict(r) for r in conn.execute(
+            "SELECT m.* FROM marks m JOIN positions p ON p.id=m.position_id "
+            "WHERE p.status='open' ORDER BY m.rowid")]
+        twins = {r["position_id"]: dict(r) for r in conn.execute(
+            "SELECT * FROM twins WHERE entry_ask IS NOT NULL")}
         vix = conn.execute("SELECT * FROM vix ORDER BY quote_at DESC "
                            "LIMIT 1").fetchone()
     finally:
@@ -498,8 +565,18 @@ def report(ledger, db):
         return {"closed": len(values), "mean_r": round(
             statistics.fmean(values), 4) if values else None}
 
+    def now(pos):
+        """An open position with its newest quote and what it is worth."""
+        own = [m for m in marks if m["position_id"] == pos["id"]]
+        bids = [m["bid"] for m in own if m["bid"] is not None]
+        mark = own[-1] if own else None
+        return {**pos, "mark": mark, "best_bid": max(bids, default=None),
+                "usd_now": result(pos["entry_ask"], mark["bid"])[0]
+                if mark and mark["bid"] is not None else None}
+
     closed = [p for p in positions if p["status"] == "closed"]
-    now_open = [p for p in positions if p["status"] == "open"]
+    pairs = [(p["pnl_usd"], twins[p["id"]]["pnl_usd"]) for p in closed
+             if p["id"] in twins and twins[p["id"]]["pnl_usd"] is not None]
     return {
         "definition_version": DEFINITION_VERSION,
         "note": "Running figures, not a verdict. Paper trades, not fills.",
@@ -517,10 +594,12 @@ def report(ledger, db):
             "mean_return_on_premium": round(statistics.fmean(
                 p["premium_return"] for p in closed), 4)
             if closed else None},
+        "beside_same_day": {
+            "pairs": len(pairs),
+            "next_day_usd": round(sum(own for own, _ in pairs), 2),
+            "same_day_usd": round(sum(twin for _, twin in pairs), 2)},
         "vix": dict(vix) if vix else None,
-        "open_position": now_open[0] if now_open else None,
-        "open_position_mark": dict(mark) if mark else None,
-        "open_position_usd": result(now_open[0]["entry_ask"], mark["bid"])[0]
-        if now_open and mark and mark["bid"] is not None else None,
+        "open_positions": [now(p) for p in positions
+                           if p["status"] == "open"],
         "recent_signals": signals[-30:][::-1],
         "recent_positions": positions[-30:][::-1]}

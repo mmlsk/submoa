@@ -2,17 +2,17 @@
 """SubMOA live space: SPY, QQQ and IWM, on their own.
 
 A self-contained runtime. It scans with the frozen scoring in
-scanner.py, keeps its own ledger, follows one paper position on live
+scanner.py, keeps its own ledger, follows its paper positions on live
 option quotes and serves one page on this machine. It never opens
-the main ledger: everything it writes is in one folder, live_data/.
-Its results are a separate series and are never pooled with the main
-one. Rules: docs/live-space.md.
+the main ledger: everything it writes is in one folder, live_data/,
+apart from the copies in BACKUP_DIR. Its results are a separate series
+and are never pooled with the main one. Rules: docs/live-space.md.
 
     submoa start    # start in the background and show the address
 
 The other commands are in COMMANDS below. Settings are KEY=VALUE lines
-in live_data/settings.env: NTFY_TOPIC, and NTFY_URL or NTFY_TOKEN if
-needed. Without a topic nothing is sent.
+in live_data/settings.env: NTFY_TOPIC, NTFY_URL or NTFY_TOKEN if
+needed, and BACKUP_DIR. Without a topic nothing is sent.
 """
 import argparse
 import contextlib
@@ -20,7 +20,6 @@ import fcntl
 import json
 import os
 import re
-import secrets
 import shutil
 import signal
 import sqlite3
@@ -33,11 +32,14 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import freedom24
+import live_backup
 import live_forward as lf
 import live_page
 import live_paper
+import live_phone
 import live_rule
 from data_quality import assess_bars, error_record
+from live_phone import make_topic, notify, ntfy_url
 from scanner import Config, scan
 
 HOME = os.path.join(lf.HERE, "live_data")
@@ -53,6 +55,10 @@ TROUBLE_MINUTES = 3     # failing this long sends one alert
 RECHECK_MINUTES = 30    # how often the page's channel list is renewed
 WAIT_SECONDS = 30       # for the space to start or stop
 LOW_BATTERY = 30        # percent, about one session on a laptop
+QUIET_MINUTES = 12      # silence in the session before ntfy raises the alarm
+RENEW_MINUTES = 5       # ntfy.sh takes 250 messages a day
+LONGEST_ALARM = timedelta(hours=71)     # ntfy.sh refuses more than 3 days
+RETRY_MINUTES = 30      # after a copy failed
 
 COMMANDS = {
     "start": "start in the background and show the address",
@@ -63,6 +69,8 @@ COMMANDS = {
     "alerts": "make or show the ntfy topic and send a test",
     "connect": "add your Freedom24 key and compare its quotes",
     "disconnect": "remove that key from this Mac",
+    "backup": "copy both databases now and read the copy back",
+    "restore": "put a copy into an empty data folder: restore COPY",
     "report": "running figures, not a verdict",
     "verdict": "the pass/fail rule, at its fixed looks only",
     "run": "run in this window until Ctrl+C",
@@ -107,6 +115,21 @@ def last_bar(now):
                          microsecond=0)
 
 
+def last_end(now):
+    """When the newest finished session was over for SubMOA."""
+    local = now.astimezone(lf.ET)
+    day = local.date()
+    while True:
+        if lf._is_session_day(day):
+            close = lf.session_close_minutes(day)
+            end = datetime(day.year, day.month, day.day, close // 60,
+                           close % 60, tzinfo=lf.ET) \
+                + timedelta(minutes=AFTER_CLOSE + 1)
+            if end <= local:
+                return end
+        day -= timedelta(days=1)
+
+
 def in_hours(now):
     local = now.astimezone(lf.ET)
     return last_bar(now) is not None and local.hour * 60 + local.minute \
@@ -143,6 +166,10 @@ class Space:
         self.battery_told_on = None
         self.charts, self.rule = {}, None     # for the page only
         self.channels = None                  # last channel check
+        self.alarm, self.alarm_refused = None, False  # held by ntfy
+        self.copied, self.copy_error = None, None     # newest copy
+        self.copy_again_at = None
+        self.seen = None                      # end of the last scan pass
 
     @contextlib.contextmanager
     def only_one(self):
@@ -247,6 +274,63 @@ class Space:
             row for row in rows if row[0] not in ("Page", "Ledger")]}
         return rows
 
+    def look_back(self):
+        """What an earlier run left: its last sign of life and copy."""
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            with open(self.live) as handle:
+                self.seen = datetime.fromisoformat(
+                    json.load(handle)["updated_at"])
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            self.copied = live_backup.newest(self.home)
+
+    def keep_alarm(self, now):
+        """Move the held message on, so it arrives only in silence."""
+        market = live_page.market(now)
+        opens, closes = (datetime.fromisoformat(market[key])
+                         for key in ("opens_at", "closes_at"))
+        name, quiet = f"submoa-{opens.date()}", \
+            timedelta(minutes=QUIET_MINUTES)
+        if market["open"]:
+            due, step = now + quiet, timedelta(minutes=RENEW_MINUTES)
+        elif opens + quiet - now <= LONGEST_ALARM:
+            due, step = opens + quiet, timedelta(0)
+        else:
+            due, step = now + LONGEST_ALARM, timedelta(hours=6)
+        old = self.alarm
+        if old and old["name"] == name and due \
+                - datetime.fromisoformat(old["due"]) <= step:
+            return
+        what = f"closes {warsaw(closes.isoformat())}" if market["open"] \
+            else f"opens {warsaw(opens.isoformat())}"
+        self.alarm_refused = not live_phone.set_alarm(
+            name, due, "SubMOA is not running",
+            f"Last seen {warsaw(now.isoformat())}. The US market {what}. "
+            "Check that its computer is on, awake and online, then run: "
+            "submoa start")
+        if not self.alarm_refused:
+            self.alarm = {"name": name, "due": due.isoformat()}
+            if old and old["name"] != name:
+                live_phone.clear_alarm(old["name"])
+
+    def back_up(self, now):
+        """One checked copy after each session. True if one was made."""
+        if not os.path.exists(self.paper) or (
+                self.copied and self.copied >= last_end(now)) or (
+                self.copy_again_at and now < self.copy_again_at):
+            return False
+        try:
+            live_backup.save(self.home, now.astimezone(lf.ET), VERSION)
+            self.copied, self.copy_error = now, None
+            return True
+        except Exception as exc:
+            first = self.copy_error is None
+            self.copy_error = f"{type(exc).__name__}: {exc}"
+            self.copy_again_at = now + timedelta(minutes=RETRY_MINUTES)
+            if first:
+                tell("Backup failed", f"{self.copy_error}. SubMOA tries "
+                     f"again every {RETRY_MINUTES} minutes.", 4)
+            return False
+
     def tick(self, symbols=None):
         """Scan whatever is due, then one quote pass."""
         symbols = self.due(self.clock()) if symbols is None else symbols
@@ -262,6 +346,7 @@ class Space:
                                "market_open": lf.market_open(
                                    now.astimezone(lf.ET)),
                                "errors": passed["errors"],
+                               "alarm": self.alarm,
                                **live_paper.report(self.ledger,
                                                    self.paper),
                                **self.page_data(now, bool(symbols))})
@@ -284,8 +369,8 @@ def contract_name(ticker):
 
 def messages(passed):
     """(title, text) for a paper trade that closed or opened."""
-    out, closed = [], passed["closed"]
-    if closed:
+    out = []
+    for closed in passed["closed"]:
         name = contract_name(closed["option_ticker"])
         out.append(
             (f"Closed: {name}", "No exit price was available. Paper trade.")
@@ -315,42 +400,6 @@ def load_settings(path):
             key, found, value = line.strip().partition("=")
             if found and not key.startswith("#"):
                 os.environ.setdefault(key.strip(), value.strip())
-
-
-def ntfy_url():
-    return (os.environ.get("NTFY_URL", "").strip()
-            or "https://ntfy.sh").rstrip("/")
-
-
-def make_topic(path):
-    """Add a random topic to the settings file, readable only by you."""
-    topic = f"submoa-{secrets.token_hex(8)}"
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600),
-              "a") as handle:
-        handle.write(f"NTFY_TOPIC={topic}\n")
-    os.environ["NTFY_TOPIC"] = topic
-    return topic
-
-
-def notify(title, text, priority=3):
-    """Send to ntfy when a topic is configured. Never stops the space."""
-    topic = os.environ.get("NTFY_TOPIC", "").strip()
-    if not topic:
-        return False
-    headers = {"Content-Type": "application/json"}
-    if os.environ.get("NTFY_TOKEN", "").strip():
-        headers["Authorization"] = \
-            f"Bearer {os.environ['NTFY_TOKEN'].strip()}"
-    request = urllib.request.Request(
-        ntfy_url(), json.dumps({
-            "topic": topic, "title": title, "message": text,
-            "priority": priority}).encode(), headers)
-    try:
-        urllib.request.urlopen(request, timeout=10).close()
-        return True
-    except (OSError, ValueError) as exc:   # the topic stays out of logs
-        print(f"ntfy: {type(exc).__name__}", file=sys.stderr)
-        return False
 
 
 # --------------------------------------------------------------------------- #
@@ -441,6 +490,36 @@ def _alerts():
     return "ok", "server healthy, topic set"
 
 
+def _alarm(space):
+    """The message ntfy holds in case SubMOA goes quiet."""
+    if not live_phone.topic():
+        return "problem", "needs an ntfy topic; run: submoa alerts"
+    if space.alarm_refused:
+        return "problem", "ntfy did not take the message"
+    if space.alarm is None:
+        return "unknown", "set while SubMOA runs"
+    due = datetime.fromisoformat(space.alarm["due"])
+    if due < space.clock():
+        return "problem", f"not moved on since {warsaw(due.isoformat())}"
+    return "ok", f"after {QUIET_MINUTES} min of silence" \
+        if live_page.market(space.clock())["open"] \
+        else f"at {warsaw(due.isoformat())} if SubMOA is off"
+
+
+def _copy(space):
+    where = live_backup.folder(space.home)
+    place = "on this computer only; set BACKUP_DIR" \
+        if where.startswith(space.home) else os.path.basename(where)
+    if space.copy_error:
+        return "problem", f"{space.copy_error}, {place}"
+    at = space.copied
+    if at is None:
+        return "unknown", f"first copy after the session, {place}"
+    return "problem" if at < last_end(space.clock()) \
+        - timedelta(days=1) else "ok", \
+        f"{warsaw(at.isoformat())}, read back, {place}"
+
+
 def _power():
     """This Mac's battery, or None where there is none to report."""
     try:
@@ -487,6 +566,8 @@ def check(space, port=PORT):
         (f"Option quotes ({space.broker})", option),
         ("Ledger", ask(lambda: _ledger(space))[0]),
         ("Alerts (ntfy)", ask(_alerts)[0]),
+        ("Outage alarm (ntfy)", _alarm(space)),
+        ("Backup", _copy(space)),
         ("Power (this Mac)", power),
         ("Page", ask(lambda: _page(port))[0])) if answer]
 
@@ -546,11 +627,27 @@ def minute(space, now):
     return "; ".join(problems) or None
 
 
+def missed(space, now):
+    """Say what an outage in this session cost, once it is over."""
+    opened = datetime.fromisoformat(live_page.market(now)["opens_at"])
+    if space.seen is None or opened > now:
+        return
+    since = max(space.seen, opened)
+    if now - since >= timedelta(minutes=QUIET_MINUTES):
+        tell("SubMOA is back", f"Nothing was scanned from "
+             f"{warsaw(since.isoformat())} to {warsaw(now.isoformat())}. "
+             "Signals from that time are recorded as late and not traded.")
+
+
 def run(space, sleep=time.sleep):
     failing = 0
     while True:
         now = space.clock()
-        if in_hours(now):
+        space.keep_alarm(now)
+        if not in_hours(now):
+            space.back_up(now)
+        else:
+            missed(space, now)
             try:
                 problem = minute(space, now)
             except Exception as exc:   # one bad minute never ends the day
@@ -565,6 +662,7 @@ def run(space, sleep=time.sleep):
                 if failing >= TROUBLE_MINUTES:
                     tell("Data is back", f"After {failing} minutes")
                 failing = 0
+            space.seen = space.clock()
         now = space.clock()
         following = now.replace(second=AT_SECOND, microsecond=0)
         if following <= now:
@@ -599,9 +697,18 @@ def start(space, port):
     return 1
 
 
+def forget_alarm(space):
+    """Stopped on purpose, so nothing may arrive later."""
+    now = space.clock()
+    opens = datetime.fromisoformat(live_page.market(now)["opens_at"])
+    for day in {now.astimezone(lf.ET).date(), opens.date()}:
+        live_phone.clear_alarm(f"submoa-{day}")
+
+
 def stop(space):
     pid = space.running()
     if pid is None:
+        forget_alarm(space)
         print("SubMOA is not running")
         return 0
     if not pid:
@@ -612,6 +719,7 @@ def stop(space):
     for _ in range(WAIT_SECONDS * 4):
         time.sleep(.25)
         if space.running() is None:
+            forget_alarm(space)
             print("SubMOA has stopped")
             return 0
     print("SubMOA is still finishing; try again", file=sys.stderr)
@@ -630,24 +738,46 @@ def status(space, port):
         print("SubMOA is starting")
         return 0
     market = live_page.market(space.clock())
-    held, usd = live["open_position"], live["open_position_usd"]
     lines = [
         f"SubMOA {live['version']} is running: http://127.0.0.1:{port}",
         "US market open, closes " + warsaw(market["closes_at"])
         if market["open"] else
         "US market closed, opens " + warsaw(market["opens_at"]),
         f"Last update {warsaw(live['updated_at'])}",
-        "No open position" if not held else
-        f"Open: {contract_name(held['option_ticker'])}" + (
-            "" if usd is None else f", {usd:+.2f} USD if sold now"),
+        *(f"Open: {contract_name(held['option_ticker'])}" + (
+            "" if held["usd_now"] is None
+            else f", {held['usd_now']:+.2f} USD if sold now")
+          for held in live["open_positions"]),
         f"Paper trades closed: {live['paper']['closed']}, "
         f"total {live['paper']['total_usd_one_contract']:+.2f} USD"
         if live["paper"]["closed"] else "No paper trade has closed yet"]
+    if not live["open_positions"]:
+        lines.insert(3, "No open position")
     power = _power()
     if power:
         lines.append(f"Power: {power[1]}")
     lines += [f"Problem: {error}" for error in live["errors"]]
     print("\n".join(lines))
+    return 0
+
+
+def restore(space, copy):
+    """Bring a copy back. Never on top of existing data."""
+    if not copy:
+        print(f"Which copy? They are in {live_backup.folder(space.home)}",
+              file=sys.stderr)
+        return 1
+    if space.running() is not None:
+        print("Stop SubMOA first: submoa stop", file=sys.stderr)
+        return 1
+    try:
+        told = live_backup.restore(copy, space.home)
+    except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+        print(f"Nothing was restored. {exc}", file=sys.stderr)
+        return 1
+    rows = told["files"]["ledger.db"]["rows"]["signals"]
+    print(f"Restored the copy of {warsaw(told['at'])}, {rows} signals. "
+          "Settings are not in a copy; run: submoa alerts")
     return 0
 
 
@@ -659,12 +789,14 @@ def usage():
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="submoa", description=__doc__.splitlines()[0], epilog=usage(),
-        usage="submoa COMMAND [--home FOLDER] [--port PORT]",
+        usage="submoa COMMAND [COPY] [--home FOLDER] [--port PORT]",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version",
                     version=f"SubMOA {VERSION}")
     ap.add_argument("command", nargs="?", choices=COMMANDS,
                     metavar="COMMAND", help="one of the commands below")
+    ap.add_argument("copy", nargs="?", metavar="COPY",
+                    help="for restore: the folder of one copy")
     ap.add_argument("--home", default=HOME, help="data folder")
     ap.add_argument("--port", type=int, default=PORT, help="page port")
     args = ap.parse_args(argv)
@@ -687,7 +819,19 @@ def main(argv=None):
         return stop(space) or start(space, args.port)
     if args.command == "status":
         return status(space, args.port)
+    if args.command == "backup":
+        path = live_backup.save(
+            space.home, space.clock().astimezone(lf.ET), VERSION)
+        print(f"Copied and read back: {path}")
+        return 0
+    if args.command == "restore":
+        return restore(space, args.copy)
     if args.command == "check":
+        space.look_back()
+        if space.running() is not None:
+            with contextlib.suppress(OSError, ValueError, KeyError):
+                with open(space.live) as handle:
+                    space.alarm = json.load(handle)["alarm"]
         rows = check(space, args.port)
         for name, state, detail in rows:
             print(f"{state.upper():8} {name:31} {detail}")
@@ -721,11 +865,15 @@ def main(argv=None):
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         live_page.serve(space, args.port)
         print(f"SubMOA {VERSION}: http://127.0.0.1:{args.port}", flush=True)
-        with contextlib.suppress(KeyboardInterrupt):
+        space.look_back()
+        try:
+            space.keep_alarm(space.clock())
             space.tick(SYMBOLS)        # show the last session right away
             space.check_channels()
             space.tick([])
             run(space)
+        except KeyboardInterrupt:
+            forget_alarm(space)
     return 0
 
 

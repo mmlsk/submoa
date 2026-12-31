@@ -1,20 +1,28 @@
 # Live space: pass/fail rule
 
-**Status: approved by the owner on 2026-12-31,** before the first counted
-session (Monday 2027-01-04, 09:30 New York time) and before any signal
-was recorded.
+**Status:** the owner approved version 1 on 2026-12-31. Version 2 changes
+which trades are judged and nothing else; the owner approves it by merging
+it, before the first counted session (Monday 2027-01-04, 09:30 New York
+time). No session has been counted under either.
 
-Definition: `live_rule_v1_2027-01-04`, judging trades recorded under
-`live_paper_v1_2026-12-31` (`docs/live-space.md`).
+Definition: `live_rule_v2_2027-01-04`, judging trades recorded under
+`live_paper_v2_2026-12-31` (`docs/live-space.md`).
+
+| | Version 1 | Version 2 |
+|---|---|---|
+| Contract | Expires the same day | Expires on the next session day |
+| Positions | One for SPY and QQQ together | One for each |
+| Looks, limits, strict count | | Unchanged |
 
 ## Question
 
-After spread and commission, does buying one same-day SPY or QQQ
-contract on each on-time signal make money?
+After spread and commission, does buying one SPY or QQQ contract that
+expires on the next session day, on each on-time signal, make money?
 
-The measure is **USD per session for one contract**: buy at the ask,
-sell at the bid, USD 0.65 per side, one position at a time. Commission
-and prices are those already recorded with each paper trade.
+The measure is **USD per session, one contract per trade**: buy at the
+ask, sell at the bid the same day, USD 0.65 per side, one position per
+ETF. Commission and prices are those already recorded with each paper
+trade.
 
 ## What counts
 
@@ -28,7 +36,7 @@ and prices are those already recorded with each paper trade.
 - **Trade:** every paper position opened in a counted session. None is
   removed because of how it ended.
 - **No exit price found:** the whole cost is counted as lost.
-- **IWM** is recorded but not judged.
+- **IWM** and the same-day **twins** are recorded but not judged.
 
 ## Decisions
 
@@ -89,48 +97,70 @@ says STOP.
 
 ## What to expect
 
-The unchanged scanner was replayed on Yahoo 5-minute bars for 60
-sessions, 2026-10-06 to 2026-12-30, with this space's one-position rule:
-188 trades, about 3 per session, in 47 of the 60 sessions.
+The unchanged scanner was replayed on Yahoo 5-minute bars for 59
+sessions, 2026-10-07 to 2026-12-30, with one position per ETF: 247
+trades, about 4 per session, in 47 of the 59 sessions. Option prices were
+modelled, with volatility set to a multiple of VIX and QQQ at 1.3 times
+SPY.
 
-Option prices were modelled, not observed. Volatility was set to a
-multiple of VIX, with QQQ 1.3 times SPY. One SPY quote on 2026-12-30
-implied about 1.7 times VIX.
+| Contract | Volatility assumed | Average per trade, after costs | t |
+|---|---|---|---|
+| Next session day | 0.7 x VIX | +USD 12.2 | 2.1 |
+| Next session day | 0.9 x VIX | +USD 10.6 | 1.9 |
+| Next session day | 1.1 x VIX | +USD 9.4 | 1.8 |
+| Same day | 1.6 x VIX | +USD 4.9 | 0.9 |
 
-| Volatility assumed | Average per trade, after costs |
-|---|---|
-| 1.4 x VIX | +USD 2.4 |
-| 1.6 x VIX | -USD 0.2 |
-| 1.8 x VIX | -USD 2.6 |
+**This is not evidence of an edge.** Several contracts and exits were
+compared on the same sessions, and the best of several always looks good.
 
-**None of these can be told apart from zero.** The replay gives no
-evidence that these trades make money.
+**Real prices are less kind to the choice.** All 22 signals of 28 to 31
+December that had finished were priced on real one-minute option trades
+(Yahoo), less half a typical spread per side and commission:
 
-Session totals moved by about USD 126 (one standard deviation) around
+| Expires | Trades | Average gain over the same-day contract |
+|---|---|---|
+| Next session day | 22 | +USD 0.8, standard error 2.0 |
+| Two sessions ahead | 22 | -USD 3.7, standard error 3.1 |
+| Three sessions ahead | 22 | -USD 14.2, standard error 4.1 |
+| Five sessions ahead | 9 | -USD 6.4, standard error 2.5 |
+
+The next expiry is chosen because it avoids the last-day rules and loses
+less value per hour, not because it earned more. Longer ones cost more in
+spread than they give back, as half of the trades end within about 12
+minutes. The price of the choice is capital: a contract cost about USD
+260 that week against 90, and up to USD 1,840 was tied up in two
+positions at once in the replay.
+
+Session totals moved by about USD 177 (one standard deviation) around
 their average. If live results swing as much, a PASS needs roughly:
 
 | Look | Trades | Total, one contract | Average per trade |
 |---|---|---|---|
-| 80 sessions | 250 | +USD 2,580 | +USD 10 |
-| 160 sessions | 500 | +USD 3,650 | +USD 7 |
-| 240 sessions | 750 | +USD 4,470 | +USD 6 |
+| 80 sessions | 335 | +USD 3,630 | +USD 11 |
+| 160 sessions | 670 | +USD 5,140 | +USD 8 |
+| 240 sessions | 1,005 | +USD 6,290 | +USD 6 |
 
 How often the rule gives each answer, from 20,000 simulated tests per
 row that resample the replay's sessions:
 
 | True average per trade | PASS | STOP | INCONCLUSIVE | Average length |
 |---|---|---|---|---|
-| -USD 5 | 0% | 99% | 1% | 57 sessions |
-| 0 | 2% | 77% | 22% | 108 sessions |
-| +USD 5 | 33% | 29% | 38% | 162 sessions |
-| +USD 10 | 88% | 7% | 4% | 133 sessions |
-| +USD 15 | 99% | 1% | 0% | 96 sessions |
+| -USD 5 | 0% | 99% | 1% | 56 sessions |
+| 0 | 1% | 77% | 22% | 109 sessions |
+| +USD 5 | 34% | 27% | 39% | 168 sessions |
+| +USD 10 | 92% | 6% | 2% | 130 sessions |
+| +USD 15 | 99% | 1% | 0% | 92 sessions |
 
-The average contract in the replay cost about USD 190, so USD 10 is
-about 5% of the price paid. Smaller real edges will often be missed. The
-simulation assumes that sessions are independent and that the future
-swings like the replay. It covers the USD 2 charge and the two best
-sessions, but not missing or old prices.
+Smaller real edges will often be missed. The simulation assumes that
+sessions are independent and that the future swings like the replay. It
+covers the USD 2 charge and the two best sessions, but not missing or old
+prices.
+
+**Why two positions.** With one shared slot the same rule passes a true
+USD 10 edge 89% of the time instead of 94%, and a true USD 5 edge 34%
+instead of 43% (same-day contracts, same replay). The cost is risk: SPY
+and QQQ trades that overlapped, 66 pairs, always pointed the same way and
+53 won or lost together. Two positions are mostly one larger bet.
 
 ## Where each figure comes from
 

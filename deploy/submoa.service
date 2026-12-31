@@ -1,0 +1,34 @@
+[Unit]
+Description=SubMOA live space
+Documentation=https://github.com/mmlsk/submoa/blob/main/docs/server.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=submoa
+ExecStart=/usr/bin/python3 /opt/submoa/submoa run --home /var/lib/submoa
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=10
+MemoryMax=400M
+
+# It may write to its own folder and use the network, and nothing else.
+StateDirectory=submoa
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,7 @@
 # Live space
 
 SPY, QQQ and IWM on their own: a scanner run, a ledger, live option
-quotes and one paper position, in one folder, started with one command.
+quotes and paper positions, in one folder, started with one command.
 
 **Decision (owner, 2026-12-31):** the live space is separate from the
 main runtime. It does not read or write the main ledger, and nothing in
@@ -13,6 +13,8 @@ are never pooled or used to fill gaps in each other.
     ./submoa status    # is it running, and what is it doing
     ./submoa check     # test every data channel; records nothing
     ./submoa alerts    # make or show the ntfy topic and send a test
+    ./submoa backup    # copy both databases now and read the copy back
+    ./submoa restore COPY    # put a copy into an empty data folder
     ./submoa report    # running figures
     ./submoa verdict   # the pass/fail rule, at its fixed looks only
 
@@ -20,7 +22,8 @@ To type `submoa` from anywhere, link it into a folder on your PATH:
 `ln -s "$PWD/submoa" ~/.local/bin/submoa`. On a Mac, `submoa start`
 also stops idle sleep; closing the lid still stops the program. It does
 not start again by itself after a reboot. Python 3.11+, no packages, no
-broker account and no key.
+broker account and no key. On a server systemd does all of this:
+[server.md](server.md).
 
 Everything it writes is in `live_data/`, which is not committed:
 `ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json`,
@@ -44,7 +47,33 @@ You get a message when a paper trade opens or closes, a channel check
 at 09:40 New York time, and one alert when data has failed for three
 minutes in a row, plus one when it is back. On a Mac you are also told
 once a day if the battery falls below 30% while unplugged during the
-session. If the program or the computer stops, nothing is sent.
+session.
+
+**Outage alarm.** A stopped program cannot say that it stopped, so ntfy
+holds a
+[scheduled message](https://docs.ntfy.sh/publish/#updating-scheduled-notifications)
+and SubMOA keeps moving it into the future. It arrives only when SubMOA,
+its computer or its connection has gone:
+
+| When | You are told |
+|---|---|
+| In the session | After 7 to 12 minutes of silence |
+| Not running at the open | 12 minutes after the open |
+| A break too long for ntfy (over 3 days) | Up to a day before the open |
+
+`submoa stop` takes the message back; shutting the computer down does
+not. After an outage SubMOA says which minutes were not scanned.
+
+## Backup
+
+After each session both databases are copied with SQLite's own backup,
+read back, counted and given a checksum. Set `BACKUP_DIR` in
+`live_data/settings.env` to a folder that leaves the computer, such as
+iCloud Drive; without it copies stay in `live_data/backups`. The newest
+30 are kept, and the first of every month. A failed copy is told to your
+phone and tried again every 30 minutes. `submoa restore` never writes
+over an existing ledger. Settings are not copied, because they hold the
+topic.
 
 ## What it does
 
@@ -57,7 +86,7 @@ session. If the program or the computer stops, nothing is sent.
    retried the next minute. Pre-open GEX and Yahoo premium snapshots are
    not taken here, so shadow F and premium R stay unknown.
 2. Record VIX.
-3. Follow the open paper position, then label new signals.
+3. Follow the open paper positions, then label new signals.
 
 ## The page
 
@@ -77,7 +106,7 @@ Yellow means a signal and nothing else. Green and red mean money, or a
 channel that works or does not. Arrow keys move through the rulers, and
 through single bars once the chart has the focus.
 
-## Rules: `live_paper_v1_2026-12-31`
+## Rules: `live_paper_v2_2026-12-31`
 
 Changing any of these needs a new version string.
 
@@ -92,20 +121,32 @@ stay in the ledger.
 | `late` | Seen more than 5 minutes after the bar's close |
 | `no_price` | No ETF price under a minute old |
 
-**Option quote.** The same-day contract at the whole-dollar strike
-nearest the signal's entry. It is `live` only if both the call and put
+**Contract.** The one that expires on the next session day, one to four
+calendar days ahead, at the whole-dollar strike nearest the signal's
+entry. It is always sold the same day, so it is never held into its last
+day, when Freedom24
+[asks for instructions before 17:00 and may close positions itself](https://freedom24.com/download/documents/638/Appendix_9_Rules_for_Execution_of_Orders_in_Derivatives_17062025).
+
+**Twin.** The same-day contract at the same strike is bought and sold in
+the same passes and stored beside the trade. It decides nothing. It shows
+what the choice of expiry costs or earns.
+
+**Option quote.** It is `live` only if both the call and put
 quotes are under 60 seconds old and the ETF price they imply is within
 0.05% of the ETF price, plus half of each spread. The second condition
-is there to catch a delayed feed that carries current time stamps.
+is there to catch a delayed feed that carries current time stamps. On the
+day before an ETF pays its quarterly dividend the check can refuse a good
+quote; the signal is then recorded and not traded.
 
-**One position.** SPY and QQQ share one slot; on the same bar SPY goes
-first. IWM is recorded, not traded. Signals that arrive while a position
-is open are skipped, not queued.
+**One position per ETF.** SPY and QQQ have a slot each, so at most two
+are open. A signal that arrives while its ETF has a position is skipped,
+not queued. IWM is recorded, not traded.
 
 **Prices.** Buy at the ask, sell at the bid, USD 0.65 per contract and
 side. Exit when the ETF reaches the first target or the stop, when the
 ledger shows it was touched between two checks, or 10 minutes before the
-close. If no exit price can be found the same day, the trade is
+close. After an outage the position is sold at the first bid of a later
+session. If none is found before the contract expires, the trade is
 `unpriced`: reported, never counted as zero. An exit accepts an old
 quote and stores its age, because refusing one would mostly drop
 worthless options, which are losses.
