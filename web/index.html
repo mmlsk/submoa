@@ -20,8 +20,10 @@
 
   <section class="panel wide" aria-label="Price and score">
     <div class="tabs" id="tabs" role="tablist" aria-label="ETF"></div>
-    <div class="readout" id="readout"></div>
-    <div class="chart" id="price" tabindex="0" role="img"></div>
+    <div id="view" role="tabpanel">
+      <div class="readout" id="readout" aria-live="polite"></div>
+      <div class="chart" id="price" tabindex="0" role="img"></div>
+    </div>
   </section>
 
   <section class="panel narrow" aria-label="Score by condition">

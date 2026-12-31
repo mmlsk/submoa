@@ -30,6 +30,7 @@ git clone https://github.com/mmlsk/submoa.git && cd submoa
 | Command | What it does |
 |---|---|
 | `submoa start` `stop` `restart` | Run it in the background |
+| `submoa status` | Is it running, and what is it doing |
 | `submoa check` | Test every data channel, recording nothing |
 | `submoa alerts` | Show the phone-alert topic and send a test |
 | `submoa report` | Running figures |

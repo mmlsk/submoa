@@ -7,12 +7,13 @@ const TIMING = { on_time: "On time", late: "Late", target_hit: "Target already h
   stop_hit: "Stop already hit", no_price: "No ETF price" };
 const DECISION = { opened: "Traded", position_open: "Skipped: position open", observe_only: "Recorded only",
   no_live_option: "Skipped: no live option quote", not_on_time: "Left out" };
+const PAUSE = { opening_range: "opening range", throttle: "15 min pause", chop: "choppy market" };
 const GATE = { opening_range: "opening range", throttle: "15 min after a signal", chop: "choppy market" };
 const EXIT = { TP1: "Target", SL: "Stop", TIME: "End of day" };
 const PARTS = { structure: "Market structure", bos_mss: "Break of structure", ema_cross: "EMA 9 / 20",
   vwap: "Side of VWAP", orb: "Opening range", momentum_flip: "Momentum", liquidity_sweep: "Liquidity sweep",
   fvg: "Fair value gap", supply_demand: "Supply and demand", volume_profile: "Volume profile",
-  pdh_pdl: "Previous high / low", open_price: "Day's open", htf_mtf_bias: "15 min and 1 h trend" };
+  pdh_pdl: "Previous high / low", open_price: "Day's open", htf_mtf_bias: "15 min / 1 h trend" };
 const LEVELS = { pdh: "Prev. high", orb_high: "Range high", orb_low: "Range low", pdl: "Prev. low" };
 const STATE = { ok: ["Working", "up"], problem: ["Problem", "down"], unknown: ["Not known yet", "warn"] };
 
@@ -29,6 +30,14 @@ const clock = (iso) => warsaw(iso, { hour: "2-digit", minute: "2-digit" });
 const date = (iso) => warsaw(iso, { day: "numeric", month: "short" });
 const when = (iso) => `${date(iso)}, ${clock(iso)}`;
 const day = (text) => date(`${text}T12:00:00Z`);
+/* The clock decides whether the market is open: the stored figures are from the last
+   update, which outside the session can be a day old. */
+const session = () => {
+  const m = data.live.market;
+  if (!m) return { open: data.live.market_open };
+  const from = Date.parse(m.opens_at), to = Date.parse(m.closes_at), now = Date.now();
+  return { open: now >= from && now < to, from, to, now };
+};
 const contract = (ticker) => {
   const m = /^\+(\w+)\.(\d+)([A-Z]+)\d+\.([CP])(.+)$/.exec(ticker || "");
   return m ? `${m[1]} ${m[5]} ${m[4] === "C" ? "call" : "put"}` : "–";
@@ -36,23 +45,25 @@ const contract = (ticker) => {
 
 /* Until you pick an ETF, the chart follows the open position. */
 let chosen = sessionStorage.getItem("etf"), selected = chosen || "SPY";
-let data = null, cursor = null;
+let data = null, cursor = null, received = "";
 
 /* ---- drawing helpers ---- */
 
 const line = (x1, y1, x2, y2, extra = "") => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" ${extra}/>`;
 const text = (x, y, content, extra = "") => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" ${extra}>${esc(content)}</text>`;
 const rect = (x, y, w, h, extra = "") => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(w, 0).toFixed(1)}" height="${Math.max(h, 0).toFixed(1)}" ${extra}/>`;
-const path = (points, extra) => `<path d="${points}" fill="none" stroke-linejoin="round" ${extra}/>`;
+const path = (points, extra) => `<path d="${points}" fill="none" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
 
-/* Points with gaps: null starts a new piece, so a gap is never bridged. */
+/* Points with gaps: null starts a new piece, so a gap is never bridged.
+   A point with no neighbour is drawn as a short dash, or it would be invisible. */
 const pieces = (points) => {
   let d = "", pen = "M";
-  for (const p of points) {
-    if (!p) { pen = "M"; continue; }
-    d += `${pen}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+  points.forEach((p, i) => {
+    if (!p) { pen = "M"; return; }
+    const alone = pen === "M" && !points[i + 1];
+    d += `${pen}${(p[0] - (alone ? 2 : 0)).toFixed(1)},${p[1].toFixed(1)}${alone ? "h4" : ""}`;
     pen = "L";
-  }
+  });
   return d;
 };
 
@@ -102,6 +113,9 @@ function drawPrice() {
     if (value != null && value > high && value - high < span * 0.25) high = value;
     if (value != null && value < low && low - value < span * 0.25) low = value;
   }
+  /* The first bars of a day would otherwise fill the whole height. */
+  const spare = Math.max(0, last[4] * 0.004 - (high - low)) / 2;
+  low -= spare; high += spare;
   const pad = (high - low) * 0.06 || 1;
   low -= pad; high += pad;
   const y = (v) => g.top + g.priceHeight * (high - v) / (high - low);
@@ -111,22 +125,30 @@ function drawPrice() {
     let out = "";
     for (const v of steps(low, high, g.small ? 4 : 7)) {
       out += line(0, y(v), g.plot, y(v), 'class="grid"');
-      if (Math.abs(y(v) - y(last[4])) > 13) out += text(g.plot + 8, y(v) + 4, num(v, 2));
+      if (Math.abs(y(v) - y(last[4])) > 18) out += text(g.plot + 8, y(v) + 4, num(v, 2));
     }
     for (let m = 570; m <= 570 + chart.slots * 5; m += g.small ? 120 : 60) {
       const at = (m - 570) / 5 * g.slot;
       if (m > 570) out += line(at, g.top, at, g.scoreTop + g.scoreHeight, 'class="grid"');
       out += text(at, g.height - 4, minuteTime(chart, m), m === 570 ? "" : m === 570 + chart.slots * 5 ? 'text-anchor="end"' : 'text-anchor="middle"');
     }
+    /* Names stand at the right, where the day's bars arrive last, and never on each other. */
     const used = [];
-    for (const [key, name] of Object.entries(LEVELS)) {
-      const v = chart.levels[key];
-      if (v == null || v < low || v > high) continue;
-      out += line(0, y(v), g.plot, y(v), 'stroke="#7f8189" stroke-dasharray="2 4"');
+    let names = "";
+    const level = (v, name, stroke, extra = "") => {
+      out += line(0, y(v), g.plot, y(v), stroke);
       let at = y(v) - 5;
       while (used.some((u) => Math.abs(u - at) < 13)) at += 13;
       used.push(at);
-      out += text(g.plot - 6, at, `${name} ${num(v)}`, 'text-anchor="end"');
+      names += text(g.plot - 6, at, `${name} ${num(v)}`, `text-anchor="end" ${extra}`);
+    };
+    if (position) {
+      level(position.tp1, "Target", 'stroke="var(--up)"', 'style="fill:var(--up)"');
+      level(position.stop, "Stop", 'stroke="var(--down)"', 'style="fill:var(--down)"');
+    }
+    for (const [key, name] of Object.entries(LEVELS)) {
+      const v = chart.levels[key];
+      if (v != null && v >= low && v <= high) level(v, name, 'stroke="#7f8189" stroke-dasharray="2 4"');
     }
     const body = Math.max(2, Math.min(9, g.slot * 0.62));
     for (const [minute, o, h, l, c] of chart.bars) {
@@ -135,12 +157,7 @@ function drawPrice() {
       out += rect(at - body / 2, y(Math.max(o, c)), body, Math.max(1, Math.abs(y(o) - y(c))), `fill="${colour}"`);
     }
     out += path(pieces(chart.bars.map((b) => [g.x(b[0]), y(b[5])])), 'stroke="var(--accent)" stroke-width="1.5"');
-    if (position) {
-      for (const [v, name, colour] of [[position.tp1, "Target", "--up"], [position.stop, "Stop", "--down"]]) {
-        out += line(0, y(v), g.plot, y(v), `stroke="var(${colour})"`);
-        out += text(6, y(v) - 5, `${name} ${num(v)}`, `style="fill:var(${colour})"`);
-      }
-    }
+    out += names;
     for (const signal of signals) {
       const minute = 570 + Math.round((Date.parse(signal.signal_ts) - Date.parse(chart.opens_at)) / 60000);
       const bar = chart.bars.find((b) => b[0] === minute);
@@ -157,7 +174,7 @@ function drawPrice() {
     out += line(0, s(0), g.plot, s(0), 'class="grid"');
     out += text(0, g.scoreTop - 8, "Score out of 13", 'class="strong"');
     out += text(g.plot + 8, s(NEEDED) + 4, "9 signal") + text(g.plot + 8, s(0) + 4, "0");
-    out += path(pieces(chart.bars.map((b) => (b[7] == null ? null : [g.x(b[0]), s(b[7])]))), 'stroke="#8d9099" stroke-width="1.5" stroke-dasharray="4 3"');
+    out += path(pieces(chart.bars.map((b) => (b[7] == null ? null : [g.x(b[0]), s(b[7])]))), 'stroke="#8d9099" stroke-width="1.5" stroke-dasharray="3 4"');
     out += path(pieces(chart.bars.map((b) => (b[6] == null ? null : [g.x(b[0]), s(b[6])]))), 'stroke="#f4f4f6" stroke-width="1.5"');
     for (const b of chart.bars) {
       const best = Math.max(b[6] ?? 0, b[7] ?? 0);
@@ -183,7 +200,8 @@ function drawTabs() {
   $("tabs").innerHTML = ETFS.map((etf) => {
     const chart = data.charts[etf], price = chart && chart.bars.length ? chart.bars[chart.bars.length - 1][4] : null;
     const change = price && chart.previous_close ? 100 * (price / chart.previous_close - 1) : null;
-    return `<button role="tab" data-etf="${etf}" aria-selected="${etf === selected}" tabindex="${etf === selected ? 0 : -1}"><b>${etf}</b><span>${num(price)}</span>${change == null ? "" : `<span>${signed(change)}%</span>`}</button>`;
+    if (etf === selected) $("view").setAttribute("aria-labelledby", `tab-${etf}`);
+    return `<button role="tab" id="tab-${etf}" aria-controls="view" data-etf="${etf}" aria-selected="${etf === selected}" tabindex="${etf === selected ? 0 : -1}"><b>${etf}</b><span>${num(price)}</span>${change == null ? "" : `<span>${signed(change)}%</span>`}</button>`;
   }).join("");
 }
 
@@ -191,24 +209,39 @@ function drawTabs() {
 
 function drawComponents() {
   const state = data.state.symbols[selected];
-  if (!state || !state.call_components) {
-    $("score-at").textContent = "";
-    $("components").innerHTML = `<div class="faint">The first score appears at ${clock("2027-01-04T14:50:00Z")}, after the opening range.</div>`;
+  const today = scoredToday(state), first = data.live.coverage ? `First score at ${clock(Date.parse(data.live.coverage.first_at) + 300000)}` : "Not scored yet";
+  $("score-at").textContent = today ? `${selected}, ${when(state.evaluated_ts)}` : first;
+  if (!state || !state.component_max) {
+    $("components").innerHTML = `<div class="faint">The 13 conditions appear here after the first scan.</div>`;
     return;
   }
   const most = Math.max(...Object.values(state.component_max));
   const side = (name, value, max) => `<div class="${name}" style="width:${100 * max / most}%"><i style="width:${100 * Math.min(1, value / max)}%"></i></div>`;
   const cell = (v) => `<b class="${v ? "" : "zero"}">${score(v)}</b>`;
-  const plan = state.plan, name = plan && (plan.direction === "CALL" ? "call" : "put");
-  $("score-at").textContent = `${selected}, ${when(state.evaluated_ts)}`;
+  const part = (side, key) => (today ? state[`${side}_components`][key] : null);
+  const plan = today ? state.plan : null, name = plan && (plan.direction === "CALL" ? "call" : "put");
   $("components").innerHTML = `<div class="pair sides"><b>Call</b><span></span><span>condition</span><span></span><b>Put</b></div>${
     Object.entries(PARTS).map(([key, name]) => {
-      const call = state.call_components[key], putScore = state.put_components[key], max = state.component_max[key];
+      const call = part("call", key), putScore = part("put", key), max = state.component_max[key];
       return `<div class="pair">${cell(call)}${side("call", call, max)}<span>${name}</span>${side("put", putScore, max)}${cell(putScore)}</div>`;
-    }).join("")}<div class="pair total"><b>${score(state.call_score)}</b><span>out of 13, signal at 9${state.gate ? `<br>Waiting: ${esc(GATE[state.gate] || state.gate)}` : ""}</span><b>${score(state.put_score)}</b></div>${plan ? `<dl class="plan"><div><dt>Entry if ${name}</dt><dd>${num(plan.entry)}</dd></div><div><dt>Stop</dt><dd>${num(plan.stop)}</dd></div><div><dt>Target</dt><dd>${num(plan.tp1)}</dd></div></dl>` : ""}`;
+    }).join("")}<div class="pair total"><b>${score(today ? state.call_score : null)}</b><span>out of 13, signal at 9${state.gate ? `<br>Waiting: ${esc(GATE[state.gate] || state.gate)}` : ""}</span><b>${score(today ? state.put_score : null)}</b></div>${plan ? `<dl class="plan"><div><dt>Entry if ${name}</dt><dd>${num(plan.entry)}</dd></div><div><dt>Stop</dt><dd>${num(plan.stop)}</dd></div><div><dt>Target</dt><dd>${num(plan.tp1)}</dd></div></dl>` : ""}`;
 }
 
 /* ---- paper position, results, outcomes ---- */
+
+/* A score from today's session. Before the first one, the stored score is yesterday's. */
+const scoredToday = (s) => Boolean(s && s.evaluated_ts && !(s.gate_ts && s.gate_ts.slice(0, 10) !== s.evaluated_ts.slice(0, 10)));
+
+/* How near each ETF is to a signal. Shown while nothing is open; a signal that
+   arrives while a position is open is skipped. */
+function nearness(etf) {
+  const s = data.state.symbols[etf], scored = scoredToday(s);
+  const best = scored ? Math.max(s.call_score, s.put_score) : 0;
+  const side = !scored ? "" : s.call_score > s.put_score ? " call" : s.put_score > s.call_score ? " put" : "";
+  const told = s && s.gate ? esc(PAUSE[s.gate] || s.gate)
+    : !scored ? "not scored yet" : best >= NEEDED ? score(best) : `${score(best)} of ${NEEDED}`;
+  return `<div class="near${s && s.gate ? " paused" : ""}" title="A signal needs ${NEEDED} out of ${MOST}"><b>${etf}${side}</b><span>${told}</span><div><i class="${best >= NEEDED ? "full" : ""}" style="width:${Math.min(100, 100 * best / NEEDED)}%"></i></div></div>`;
+}
 
 function drawPosition() {
   const { open_position: p, open_position_mark: mark, open_position_usd: value, open_marks: marks = [], recent_positions: past } = data.live;
@@ -216,10 +249,10 @@ function drawPosition() {
   box.classList.toggle("none", !p);
   if (!p) {
     const last = past[0];
-    box.innerHTML = `<b>No open position</b><span class="faint">${
+    box.innerHTML = `<div><b>No open position</b><div class="faint">${
       !last ? "The first on-time SPY or QQQ signal with a live option quote opens one."
         : last.status === "unpriced" ? `Last trade: ${contract(last.option_ticker)}, no exit price found`
-          : `Last trade: ${contract(last.option_ticker)}, ${EXIT[last.exit_reason].toLowerCase()}, ${usd(last.pnl_usd)}`}</span>`;
+          : `Last trade: ${contract(last.option_ticker)}, ${EXIT[last.exit_reason].toLowerCase()}, ${usd(last.pnl_usd)}`}</div></div>${ETFS.map(nearness).join("")}`;
     return;
   }
   const up = p.direction === "CALL" ? 1 : -1;
@@ -229,7 +262,7 @@ function drawPosition() {
   box.innerHTML = `<div><b>${contract(p.option_ticker)}</b><div>${value == null ? "No option quote yet" : `${usd(value)} if sold now`}</div>
       <div class="faint">Paper, one contract, since ${clock(p.opened_at)}</div></div>
     <div><div class="ends"><span>Stop ${num(p.stop)}</span><span>${p.symbol} ${num(mark && mark.spot)}</span><span>Target ${num(p.tp1)}</span></div>
-      <div class="track"><i style="left:${at(p.entry_spot)}%" title="Entry ${num(p.entry_spot)}"></i>${mark && mark.spot != null ? `<i class="now" style="left:${at(mark.spot)}%" title="Now ${num(mark.spot)}"></i>` : ""}</div></div>
+      <div class="track"><s class="loss" style="width:${at(p.entry_spot)}%"></s><s class="gain" style="width:${100 - at(p.entry_spot)}%"></s><i style="left:${at(p.entry_spot)}%" title="Entry ${num(p.entry_spot)}"></i>${mark && mark.spot != null ? `<i class="now" style="left:${at(mark.spot)}%" title="Now ${num(mark.spot)}"></i>` : ""}</div></div>
     <div><svg viewBox="0 0 200 52" height="52" width="100%" preserveAspectRatio="none" role="img" aria-label="Option bid since entry">${
       line(0, y(p.entry_ask), 200, y(p.entry_ask), 'stroke="#7f8189" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"')}${
       path(pieces(bids.map((m, i) => [200 * i / Math.max(1, bids.length - 1), y(m.bid)])), 'stroke="#f4f4f6" stroke-width="1.5" vector-effect="non-scaling-stroke"')}</svg>
@@ -333,11 +366,13 @@ function drawVix() {
     let out = "";
     for (const v of steps(low, high, 3)) out += line(0, y(v), plot, y(v), 'class="grid"') + text(plot + 8, y(v) + 4, num(v, 1));
     if (points.length < 2) return out;
-    const first = Date.parse(points[0].quote_at), end = Math.max(Date.parse(market.closes_at), Date.parse(points[points.length - 1].quote_at));
+    /* After the close, closes_at already names the next session. */
+    const first = Date.parse(points[0].quote_at), last = Date.parse(points[points.length - 1].quote_at), close = Date.parse(market.closes_at);
+    const end = close - first > 43200000 ? last : Math.max(close, last);
     const x = (iso) => plot * (Date.parse(iso) - first) / (end - first || 1);
     out += path(pieces(points.map((p) => [x(p.quote_at), y(p.value)])), 'stroke="#f4f4f6" stroke-width="1.5"');
     return out + text(0, 172, clock(points[0].quote_at)) + text(plot, 172, clock(new Date(end)), 'text-anchor="end"');
-  }, points.length < 2 ? `The line starts when the market opens${market ? `, ${when(market.opens_at)}` : ""}.` : "");
+  }, points.length > 1 ? "" : session().open ? "The line starts with the next readings." : `The line starts when the market opens${market ? `, ${when(market.opens_at)}` : ""}.`);
 }
 
 function drawChannels() {
@@ -350,7 +385,7 @@ function drawChannels() {
 /* ---- tables ---- */
 
 const table = (heads, rows, empty) => (!rows.length ? `<div class="empty">${empty}</div>`
-  : `<table><thead><tr>${heads.map(([h, c = ""]) => `<th class="${c}">${h}</th>`).join("")}</tr></thead><tbody>${
+  : `<table><thead><tr>${heads.map(([h, c = ""]) => `<th scope="col" class="${c}">${h}</th>`).join("")}</tr></thead><tbody>${
     rows.map((r) => `<tr>${r.map((v, i) => `<td class="${heads[i][1] || ""}">${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
 
 function drawTables() {
@@ -369,15 +404,19 @@ function drawTables() {
 /* ---- page ---- */
 
 function drawStatus() {
-  const { live, state } = data, market = live.market;
-  const age = (Date.now() - Date.parse(live.updated_at)) / 1000, stopped = live.market_open && age > 150;
-  const open = market ? market.open : live.market_open;
-  const next = market ? (open ? `, closes ${clock(market.closes_at)}` : `, opens ${when(market.opens_at)}`) : "";
+  const { live, state } = data, { open, from, to, now } = session(), quality = state.data_quality || {};
+  const age = (Date.now() - Date.parse(live.updated_at)) / 1000;
+  /* The first bar of the day is complete 5 minutes after the open; nothing is due before it. */
+  const stopped = open && age > 150 && !(now < from + 420000);
+  const next = !from ? "" : open ? `, closes ${clock(to)}` : from > now ? `, opens ${when(from)}` : "";
+  const late = [...(quality.degraded_symbols || []), ...(quality.lagging_symbols || [])];
   $("status").innerHTML = `<span class="${open ? "up" : ""}">US market ${open ? "open" : "closed"}${next}</span>
     <span>VIX ${num(live.vix && live.vix.value)}</span><span class="${stopped ? "down" : ""}">Updated ${age > 43200 ? when(live.updated_at) : clock(live.updated_at)}</span>`;
   $("alert").textContent = stopped ? "No update for over two minutes. SubMOA may have stopped. Start it with: submoa start"
     : live.errors.length ? `Data problem: ${live.errors.join("; ")}`
-      : state.data_quality && state.data_quality.status !== "ok" ? `Price bars are ${state.data_quality.status}` : "";
+      : late.length ? `Price bars are late or incomplete for ${late.join(", ")}. SubMOA asks again every minute.` : "";
+  const held = live.open_position;
+  document.title = held ? `${live.open_position_usd == null ? "Open" : signed(live.open_position_usd)} · ${contract(held.option_ticker)} · SubMOA` : "SubMOA";
   $("notes").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. Running figures are not a verdict. SubMOA ${live.version}.`;
 }
 
@@ -385,28 +424,35 @@ function drawSelected() { drawTabs(); drawPrice(); drawComponents(); }
 
 function draw() {
   $("main").hidden = false;
-  drawStatus(); drawPosition(); drawSelected(); drawResults(); drawOutcomes();
-  drawRule(); drawCoverage(); drawVix(); drawChannels(); drawTables();
+  /* One panel that cannot be drawn must not take the others with it. */
+  for (const part of [drawStatus, drawPosition, drawTabs, drawPrice, drawComponents, drawResults, drawOutcomes,
+    drawRule, drawCoverage, drawVix, drawChannels, drawTables]) {
+    try { part(); } catch (error) { console.error(part.name, error); }
+  }
 }
 
 async function refresh() {
   const get = async (file, missing) => {
     const answer = await fetch(file, { cache: "no-store" });
-    if (answer.ok) return answer.json();
+    if (answer.ok) return answer.text();
     if (missing) return missing;
-    throw new Error(file);
+    throw new Error("starting");
   };
-  let next;
+  let files;
   try {
-    const [state, live, charts] = await Promise.all([get("/sniper_state.json"), get("/live_paper.json"), get("/chart.json", {})]);
-    next = { state, live, charts };
+    files = await Promise.all([get("/sniper_state.json"), get("/live_paper.json"), get("/chart.json", "{}")]);
   } catch (error) {
-    $("alert").textContent = "SubMOA is not answering. Start it with: submoa start";
+    $("alert").textContent = error.message === "starting" ? "SubMOA has just started. The first figures appear in a few seconds."
+      : "SubMOA is not answering. Start it with: submoa start";
     if (!data) $("status").textContent = "";
     return;
   }
+  /* Nothing new: leave the page alone, so selected text and the reading position stay. */
+  if (files.join() === received) { drawStatus(); return; }
+  received = files.join();
   const focused = document.activeElement && document.activeElement.dataset.etf;
-  data = next;
+  const [state, live, charts] = files.map((file) => JSON.parse(file));
+  data = { state, live, charts };
   if (!chosen && data.live.open_position) selected = data.live.open_position.symbol;
   draw();
   if (focused) $("tabs").querySelector(`[data-etf="${selected}"]`).focus();
@@ -440,13 +486,15 @@ $("price").addEventListener("pointermove", (event) => {
 $("price").addEventListener("pointerleave", () => point(null));
 $("price").addEventListener("blur", () => point(null));
 $("price").addEventListener("keydown", (event) => {
-  const move = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-  if (!move || !bars().length) return;
+  const end = bars().length - 1, from = cursor ?? end + 1;
+  const to = { ArrowRight: Math.min(end, from + 1), ArrowLeft: from - 1, Home: 0, End: end, Escape: null }[event.key];
+  if (to === undefined || end < 0) return;
   event.preventDefault();
-  point(Math.max(0, Math.min(bars().length - 1, (cursor ?? bars().length - (move < 0 ? 0 : 1)) + move)));
+  point(to === null ? null : Math.max(0, to));
 });
 
 let width = innerWidth;
 addEventListener("resize", () => { if (data && innerWidth !== width) { width = innerWidth; draw(); } });
 refresh();
 setInterval(refresh, 10000);
+addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

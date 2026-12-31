@@ -19,6 +19,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -29,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import live_forward as lf
 import live_page
@@ -39,6 +41,7 @@ from scanner import Config, scan
 
 HOME = os.path.join(lf.HERE, "live_data")
 SYMBOLS = live_paper.SYMBOLS
+WARSAW = ZoneInfo("Europe/Warsaw")      # every time shown to the owner
 PORT = 8787
 AT_SECOND = 20          # act this long after each minute starts
 AFTER_CLOSE = 20        # minutes kept running to resolve the last trades
@@ -48,11 +51,13 @@ OPENING_CHECK = 9 * 60 + 40     # ET, minutes after midnight
 TROUBLE_MINUTES = 3     # failing this long sends one alert
 RECHECK_MINUTES = 30    # how often the page's channel list is renewed
 WAIT_SECONDS = 30       # for the space to start or stop
+LOW_BATTERY = 30        # percent, about one session on a laptop
 
 COMMANDS = {
     "start": "start in the background and show the address",
     "stop": "stop it",
     "restart": "stop it and start it again",
+    "status": "is it running, and what is it doing",
     "check": "test every data channel; records nothing",
     "alerts": "make or show the ntfy topic and send a test",
     "report": "running figures, not a verdict",
@@ -66,6 +71,12 @@ with open(os.path.join(lf.HERE, "VERSION")) as _handle:
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+def warsaw(at):
+    """An ISO time as the owner reads it: 31 Dec, 15:30."""
+    moment = datetime.fromisoformat(at).astimezone(WARSAW)
+    return f"{moment.day} {moment:%b, %H:%M}"
 
 
 def write_json(path, data):
@@ -125,6 +136,7 @@ class Space:
         self.newest = {}               # symbol -> start of its last bar
         self.paused_until = None
         self.checked_on, self.port = None, PORT
+        self.battery_told_on = None
         self.charts, self.rule = {}, None     # for the page only
         self.channels = None                  # last channel check
 
@@ -256,27 +268,39 @@ class Space:
 # Alerts
 # --------------------------------------------------------------------------- #
 
+EXITS = {"TP1": "Target reached", "SL": "Stop reached",
+         "TIME": "Sold before the close"}
+
+
+def contract_name(ticker):
+    """+SPY.05JAN2027.C730 as SPY 730 call."""
+    symbol, _, strike = ticker.lstrip("+").split(".", 2)
+    return f"{symbol} {strike[1:]} {'call' if strike[0] == 'C' else 'put'}"
+
+
 def messages(passed):
     """(title, text) for a paper trade that closed or opened."""
     out, closed = [], passed["closed"]
     if closed:
-        contract = closed["option_ticker"].lstrip("+")
+        name = contract_name(closed["option_ticker"])
         out.append(
-            (f"Closed: {contract}", "No exit price was available")
+            (f"Closed: {name}", "No exit price was available. Paper trade.")
             if closed["status"] == "unpriced" else
-            (f"Closed: {contract} {closed['pnl_usd']:+.2f} USD",
-             f"{closed['exit_reason']}. Paid {closed['entry_ask']:.2f}, "
-             f"bid {closed['exit_bid']:.2f}, {closed['premium_return']:+.0%} "
-             f"after commission. Paper trade, one contract."))
+            (f"Closed: {name}, {closed['pnl_usd']:+.2f} USD",
+             f"{EXITS[closed['exit_reason']]}. Paid "
+             f"{closed['entry_ask']:.2f}, sold at {closed['exit_bid']:.2f}, "
+             f"{closed['premium_return']:+.0%} after commission. "
+             f"Paper trade, one contract."))
     for s in passed["signals"]:
         if s["decision"] == "opened":
             vix = f"VIX {s['vix']:.1f}" if s["vix"] else "VIX unknown"
             out.append((
-                f"{s['symbol']} {s['direction']}: "
-                f"{s['option_ticker'].lstrip('+')} at {s['option_ask']:.2f}",
-                f"ETF {s['spot']:.2f}, target {s['tp1']:.2f}, stop "
-                f"{s['stop']:.2f}. Bid {s['option_bid']:.2f}, {vix}, seen "
-                f"{s['lag_minutes']:.1f} min after the bar. Paper trade."))
+                f"Opened: {contract_name(s['option_ticker'])} at "
+                f"{s['option_ask']:.2f}",
+                f"{s['symbol']} {s['spot']:.2f}, target {s['tp1']:.2f}, "
+                f"stop {s['stop']:.2f}. Bid {s['option_bid']:.2f}, {vix}, "
+                f"seen {s['lag_minutes']:.1f} min after the bar. "
+                f"Paper trade, one contract."))
     return out
 
 
@@ -329,6 +353,12 @@ def notify(title, text, priority=3):
 # Channel check
 # --------------------------------------------------------------------------- #
 
+def ago(seconds):
+    return f"{seconds:.0f} s old" if seconds < 120 else \
+        f"{seconds / 60:.0f} min old" if seconds < 7200 else \
+        f"{seconds / 3600:.0f} h old"
+
+
 def _get(url):
     with urllib.request.urlopen(url, timeout=10) as response:
         return json.load(response)
@@ -341,7 +371,7 @@ def _bars(space):
         if len(bars) < MIN_BARS:
             return "problem", f"{symbol}: only {len(bars)} bars"
         newest.append(bars[-1].ts)
-    detail = f"newest bar {min(newest):%d %b %H:%M} ET"
+    detail = f"newest bar {warsaw(min(newest).isoformat())}"
     expected = last_bar(now)
     late = expected and min(newest) < expected \
         - timedelta(minutes=lf.BAR_MINUTES)
@@ -350,10 +380,9 @@ def _bars(space):
 
 def _vix(space):
     at, value = space.vix_from()
-    age = (space.clock() - datetime.fromisoformat(at)).total_seconds() / 60
-    late = lf.market_open(space.clock().astimezone(lf.ET)) and age > 30
-    return "problem" if late else "ok", \
-        f"{value:.2f}, {age:.0f} min old"
+    age = (space.clock() - datetime.fromisoformat(at)).total_seconds()
+    late = lf.market_open(space.clock().astimezone(lf.ET)) and age > 1800
+    return "problem" if late else "ok", f"{value:.2f}, {ago(age)}"
 
 
 def _quotes(space):
@@ -367,9 +396,7 @@ def _quotes(space):
     etf, option = age("etf_age_s"), age("option_age_s")
 
     def told(seconds):
-        return "no time stamp" if seconds is None else \
-            f"up to {seconds:.0f} s old" if seconds < 120 else \
-            f"up to {seconds / 60:.0f} min old"
+        return "no time stamp" if seconds is None else f"up to {ago(seconds)}"
     statuses = ", ".join(f"{q['symbol']} {q['status']}" for q in quotes)
     if not is_open:
         if any(q["status"] in ("no_price", "missing") for q in quotes):
@@ -410,6 +437,23 @@ def _alerts():
     return "ok", "server healthy, topic set"
 
 
+def _power():
+    """This Mac's battery, or None where there is none to report."""
+    try:
+        told = subprocess.run(["pmset", "-g", "batt"], capture_output=True,
+                              text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    charge = re.search(r"(\d+)%", told)
+    if charge is None:
+        return None
+    if "AC Power" in told:
+        return "ok", f"plugged in, battery {charge[1]}%"
+    return ("problem", f"battery {charge[1]}% and not charging; plug it in") \
+        if int(charge[1]) < LOW_BATTERY else \
+        ("ok", f"on battery, {charge[1]}% left")
+
+
 def _page(port):
     try:
         data = _get(f"http://127.0.0.1:{port}/live_paper.json")
@@ -431,6 +475,7 @@ def check(space, port=PORT):
         except Exception as exc:
             return [("problem", f"{type(exc).__name__}: {exc}")] * count
     etf, option = ask(lambda: _quotes(space), 2)
+    power = _power()
     return [(name, *answer) for name, answer in (
         ("Price bars (Yahoo)", ask(lambda: _bars(space))[0]),
         ("VIX (Yahoo)", ask(lambda: _vix(space))[0]),
@@ -438,7 +483,8 @@ def check(space, port=PORT):
         ("Option quotes (Freedom24)", option),
         ("Ledger", ask(lambda: _ledger(space))[0]),
         ("Alerts (ntfy)", ask(_alerts)[0]),
-        ("Page", ask(lambda: _page(port))[0]))]
+        ("Power (this Mac)", power),
+        ("Page", ask(lambda: _page(port))[0])) if answer]
 
 
 def check_text(rows):
@@ -479,11 +525,18 @@ def minute(space, now):
         and local.hour * 60 + local.minute >= OPENING_CHECK
     if lf.market_open(local) and (first or space.channels_old(now)):
         rows = space.check_channels()
-    if lf.market_open(local) and first:
-        space.checked_on = local.date()
-        bad = [name for name, state, _ in rows if state == "problem"]
-        tell(f"Opening check: {', '.join(bad) if bad else 'all working'}",
-             check_text(rows), 4 if bad else 3)
+        low = [detail for name, state, detail in rows
+               if name.startswith("Power") and state == "problem"]
+        if first:
+            space.checked_on = local.date()
+            bad = [name for name, state, _ in rows if state == "problem"]
+            tell(f"Opening check: {', '.join(bad) if bad else 'all working'}",
+                 check_text(rows), 4 if bad else 3)
+        elif low and space.battery_told_on != local.date():
+            tell("Plug the Mac in", f"{low[0].capitalize()}. SubMOA stops "
+                 "when the Mac does.", 4)
+        if low:
+            space.battery_told_on = local.date()
     problems = list(result["scan"]["errors"].values()) \
         + list((result["paper"] or {}).get("errors", ()))
     return "; ".join(problems) or None
@@ -561,6 +614,39 @@ def stop(space):
     return 1
 
 
+def status(space, port):
+    """What `submoa status` prints. Reads the page's own figures."""
+    if space.running() is None:
+        print("SubMOA is not running. Start it with: submoa start")
+        return 1
+    try:
+        with open(space.live) as handle:
+            live = json.load(handle)
+    except FileNotFoundError:
+        print("SubMOA is starting")
+        return 0
+    market = live_page.market(space.clock())
+    held, usd = live["open_position"], live["open_position_usd"]
+    lines = [
+        f"SubMOA {live['version']} is running: http://127.0.0.1:{port}",
+        "US market open, closes " + warsaw(market["closes_at"])
+        if market["open"] else
+        "US market closed, opens " + warsaw(market["opens_at"]),
+        f"Last update {warsaw(live['updated_at'])}",
+        "No open position" if not held else
+        f"Open: {contract_name(held['option_ticker'])}" + (
+            "" if usd is None else f", {usd:+.2f} USD if sold now"),
+        f"Paper trades closed: {live['paper']['closed']}, "
+        f"total {live['paper']['total_usd_one_contract']:+.2f} USD"
+        if live["paper"]["closed"] else "No paper trade has closed yet"]
+    power = _power()
+    if power:
+        lines.append(f"Power: {power[1]}")
+    lines += [f"Problem: {error}" for error in live["errors"]]
+    print("\n".join(lines))
+    return 0
+
+
 def usage():
     lines = [f"  {name:9}{text}" for name, text in COMMANDS.items()]
     return "Commands:\n" + "\n".join(lines)
@@ -590,6 +676,8 @@ def main(argv=None):
         return stop(space)
     if args.command == "restart":
         return stop(space) or start(space, args.port)
+    if args.command == "status":
+        return status(space, args.port)
     if args.command == "check":
         rows = check(space, args.port)
         for name, state, detail in rows:

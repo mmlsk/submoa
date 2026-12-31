@@ -167,6 +167,7 @@ class TestCheck(Case):
     def states(self):
         with mock.patch.object(ls, "_get", return_value={
                 "healthy": True, "version": "1.0.0"}), \
+                mock.patch.object(ls, "_power", return_value=None), \
                 mock.patch.dict(os.environ, {"NTFY_TOPIC": "t"}):
             return {name.split(" (")[0]: state
                     for name, state, _ in ls.check(self.space)}
@@ -195,6 +196,49 @@ class TestCheck(Case):
     def test_old_bars_are_a_problem_in_the_session(self):
         self.behind = timedelta(minutes=30)
         self.assertEqual(self.states()["Price bars"], "problem")
+
+    def test_details_are_in_the_owners_time(self):
+        self.space.quotes_from = self.quotes()
+        self.assertEqual(ls._bars(self.space),
+                         ("ok", "newest bar 5 Jan, 16:00"))
+        self.now = at(3, 0)
+        self.space.vix_from = lambda: (at(16, 15, 0, day=date(
+            2027, 1, 4)).isoformat(), 17.0)
+        self.assertEqual(ls._vix(self.space), ("ok", "17.00, 11 h old"))
+
+    def power(self, told):
+        with mock.patch("subprocess.run") as run:
+            if isinstance(told, Exception):
+                run.side_effect = told
+            else:
+                run.return_value.stdout = told
+            return ls._power()
+
+    def test_battery(self):
+        cell = " -InternalBattery-0 (id=1)\t{}%; {}; 3:00 remaining"
+        on_battery = "Now drawing from 'Battery Power'\n"
+        self.assertEqual(self.power(
+            "Now drawing from 'AC Power'\n" + cell.format(9, "charging")),
+            ("ok", "plugged in, battery 9%"))
+        self.assertEqual(self.power(
+            on_battery + cell.format(30, "discharging"))[0], "ok")
+        self.assertEqual(self.power(
+            on_battery + cell.format(29, "discharging"))[0], "problem")
+        self.assertIsNone(self.power("Now drawing from 'AC Power'\n"))
+        self.assertIsNone(self.power(FileNotFoundError()))
+
+    def test_a_low_battery_is_told_once_a_day(self):
+        self.space.checked_on = self.now.date()
+        low = ("Power (this Mac)", "problem", "battery 20% and not charging")
+        with mock.patch.object(ls, "check", return_value=[low]), \
+                mock.patch.object(ls, "RECHECK_MINUTES", 2):
+            self.space.check_channels()
+            self.assertEqual(self.run_minutes(9), ["Plug the Mac in"])
+        self.now = at(9, 40, day=date(2027, 1, 6))
+        with mock.patch.object(ls, "check", return_value=[low]), \
+                mock.patch.object(ls, "RECHECK_MINUTES", 2):
+            self.assertEqual(self.run_minutes(6),
+                             ["Opening check: Power (this Mac)"])
 
     def run_minutes(self, count):
         class Stop(Exception):
@@ -263,7 +307,11 @@ class TestAlertsAndPage(Case):
         got = ls.messages({"closed": closed, "signals": [
             opened, {**opened, "decision": "position_open"}]})
         self.assertEqual(len(got), 2)
-        self.assertEqual(got[0][0], "Closed: SPY.05JAN2027.C730 +56.70 USD")
+        self.assertEqual(got[0], (
+            "Closed: SPY 730 call, +56.70 USD",
+            "Target reached. Paid 1.52, sold at 2.10, +37% after commission. "
+            "Paper trade, one contract."))
+        self.assertEqual(got[1][0], "Opened: SPY 730 call at 1.52")
         self.assertIn("VIX unknown", got[1][1])
         got = ls.messages({"closed": {**closed, "status": "unpriced"},
                            "signals": []})
@@ -447,6 +495,31 @@ class TestCommands(Case):
             self.assertEqual(ls.main([]), 0)
         for name in ls.COMMANDS:
             self.assertIn(f"  {name} ", out.getvalue())
+
+    def test_status(self):
+        code, told = self.run_main("status")
+        self.assertEqual((code, "not running" in told), (1, True))
+        with self.space.only_one(), \
+                mock.patch.object(ls, "_power", return_value=None):
+            self.assertEqual(self.run_main("status"),
+                             (0, "SubMOA is starting\n"))
+            self.space.tick()
+            code, told = self.run_main("status")
+            self.assertEqual(code, 0)
+            for part in (f"SubMOA {ls.VERSION} is running", "US market ",
+                         "Last update 5 Jan, 16:05", "No open position",
+                         "No paper trade has closed yet"):
+                self.assertIn(part, told)
+            with open(self.space.live) as handle:
+                live = json.load(handle)
+            live.update(open_position={
+                "option_ticker": "+SPY.05JAN2027.P730"},
+                open_position_usd=-12.3)
+            live["paper"].update(closed=2, total_usd_one_contract=5)
+            ls.write_json(self.space.live, live)
+            told = self.run_main("status")[1]
+            self.assertIn("Open: SPY 730 put, -12.30 USD if sold now", told)
+            self.assertIn("Paper trades closed: 2, total +5.00 USD", told)
 
     def test_stop_when_nothing_runs(self):
         self.assertEqual(self.run_main("stop"), (0, "SubMOA is not running\n"))
