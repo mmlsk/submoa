@@ -62,9 +62,25 @@ The data is not touched. Do it outside the session.
 
 ## Backup
 
-A copy on the same disk does not survive the disk. Until `BACKUP_DIR` in
-`/var/lib/submoa/settings.env` points to storage outside the server, bring
-the copies home yourself:
+A copy on the same disk does not survive the disk. On Google Cloud, give
+the server a bucket it can add files to, and nothing more:
+
+```bash
+gcloud storage buckets add-iam-policy-binding gs://BUCKET \
+  --member=serviceAccount:THE_SERVER_ACCOUNT \
+  --role=roles/storage.objectCreator
+echo BACKUP_BUCKET=BUCKET | sudo tee -a /var/lib/submoa/settings.env
+sudo submoa restart
+sudo submoa backup       # sends one now
+```
+
+Every copy gets its own folder, named after its New York time. The server
+cannot change or delete what it has sent, so a fault on it cannot either.
+The bucket keeps every copy, about 0.25 MB each at the start. To restore, download a folder that has a `manifest.json` and use
+`submoa restore FOLDER`.
+
+Elsewhere, point `BACKUP_DIR` in `/var/lib/submoa/settings.env` to storage
+outside the server, or bring the copies home yourself:
 
 ```bash
 ssh you@server 'sudo tar -C /var/lib/submoa -cz backups' > submoa-backups.tgz

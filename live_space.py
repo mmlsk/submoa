@@ -5,14 +5,15 @@ A self-contained runtime. It scans with the frozen scoring in
 scanner.py, keeps its own ledger, follows its paper positions on live
 option quotes and serves one page on this machine. It never opens
 the main ledger: everything it writes is in one folder, live_data/,
-apart from the copies in BACKUP_DIR. Its results are a separate series
-and are never pooled with the main one. Rules: docs/live-space.md.
+apart from the copies in BACKUP_DIR and BACKUP_BUCKET. Its results are
+a separate series and are never pooled with the main one. Rules:
+docs/live-space.md.
 
     submoa start    # start in the background and show the address
 
 The other commands are in COMMANDS below. Settings are KEY=VALUE lines
 in live_data/settings.env: NTFY_TOPIC, NTFY_URL or NTFY_TOKEN if
-needed, and BACKUP_DIR. Without a topic nothing is sent.
+needed, BACKUP_DIR and BACKUP_BUCKET. Without a topic nothing is sent.
 """
 import argparse
 import contextlib
@@ -508,7 +509,8 @@ def _alarm(space):
 
 def _copy(space):
     where = live_backup.folder(space.home)
-    place = "on this computer only; set BACKUP_DIR" \
+    place = "also in Google Cloud Storage" if live_backup.bucket() \
+        else "on this computer only; set BACKUP_DIR" \
         if where.startswith(space.home) else os.path.basename(where)
     if space.copy_error:
         return "problem", f"{space.copy_error}, {place}"

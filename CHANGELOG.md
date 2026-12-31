@@ -12,6 +12,11 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.1.0
+
+- `BACKUP_BUCKET` sends every backup from a Google Cloud server to Cloud
+  Storage. The server can add copies there but not change or delete them.
+
 ## 2.0.0
 
 The paper-trade rules changed, so results from here on are a new series.

@@ -69,8 +69,10 @@ not. After an outage SubMOA says which minutes were not scanned.
 After each session both databases are copied with SQLite's own backup,
 read back, counted and given a checksum. Set `BACKUP_DIR` in
 `live_data/settings.env` to a folder that leaves the computer, such as
-iCloud Drive; without it copies stay in `live_data/backups`. The newest
-30 are kept, and the first of every month. A failed copy is told to your
+iCloud Drive; without it copies stay in `live_data/backups`. On a Google
+Cloud server `BACKUP_BUCKET` also sends each copy to
+[Cloud Storage](server.md#backup). The folder keeps the newest 30 and the
+first of every month. A failed copy is told to your
 phone and tried again every 30 minutes. `submoa restore` never writes
 over an existing ledger. Settings are not copied, because they hold the
 topic.
