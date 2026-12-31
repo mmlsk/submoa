@@ -59,6 +59,24 @@ session. If the program or the computer stops, nothing is sent.
 2. Record VIX.
 3. Follow the open paper position, then label new signals.
 
+## The page
+
+It draws stored figures and never scores or judges.
+
+| Part | Question it answers |
+|---|---|
+| Top left | What is open and what is it worth now, or how did the day go? |
+| Rulers | How far is each ETF from a signal? The blocks are the conditions that scored. Choosing one changes the chart |
+| Chart | What happened in the session? Price with paper trades drawn from stop to target, score (call up, put down), VIX and bars received, on one time axis |
+| Score by condition | Which of the 13 conditions make up the score? |
+| Signals and paper trades | What became of each signal, and why? |
+| Pass or fail test | How many sessions count, and when is the next look? |
+| Data channels | Is every source working? |
+
+Yellow means a signal and nothing else. Green and red mean money, or a
+channel that works or does not. Arrow keys move through the rulers, and
+through single bars once the chart has the focus.
+
 ## Rules: `live_paper_v1_2026-12-31`
 
 Changing any of these needs a new version string.

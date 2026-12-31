@@ -12,6 +12,22 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 1.4.0
+
+- New design for the page. The first screen now holds the open trade or
+  the day's result, how far each ETF is from a signal, and the whole
+  session.
+- SPY, QQQ and IWM are measured against one 9-point line. Each bar is made
+  of the conditions that scored, and choosing one changes the chart.
+- Price, score, VIX and the bars received share one time axis and one
+  cursor. Paper trades are drawn where they happened, from stop to target.
+- Signals and paper trades are one table. A signal of the session shown
+  opens its bar in the chart.
+- An open trade shows its best bid so far instead of a small line chart.
+- Yellow now only ever means a signal; green and red mean money, or a data
+  channel that works or does not.
+- Scoring, recording, paper trades and the rule are unchanged.
+
 ## 1.3.0
 
 - `submoa connect` adds the owner's Freedom24 key and shows the account's
