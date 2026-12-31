@@ -141,6 +141,5 @@ sessions, but not missing or old prices.
 Missing prices are SPY and QQQ signals marked `no_live_option` or
 `no_price`. The share is opened / (opened + missing).
 
-The rule is not programmed yet. After approval it becomes a read-only
-`submoa verdict` command with tests, and changes nothing that is being
-recorded.
+`submoa verdict` applies the rule (`live_rule.py`). It opens both files
+read-only and shows no totals between looks.

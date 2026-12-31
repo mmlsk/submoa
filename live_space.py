@@ -12,6 +12,7 @@ one. Rules: docs/live-space.md.
     submoa check    # test every data channel; records nothing
     submoa alerts   # make or show the ntfy topic and send a test
     submoa report   # running figures, not a verdict
+    submoa verdict  # the pass/fail rule, at its fixed looks only
     submoa once     # one scan and one quote pass
 
 Settings are KEY=VALUE lines in live_data/settings.env: NTFY_TOPIC, and
@@ -35,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 
 import live_forward as lf
 import live_paper
+import live_rule
 from data_quality import assess_bars, error_record
 from scanner import Config, scan
 
@@ -493,7 +495,7 @@ def main(argv=None):
     ap.add_argument("--version", action="version",
                     version=f"SubMOA {VERSION}")
     ap.add_argument("command", choices=("run", "check", "alerts", "report",
-                                        "once"))
+                                        "verdict", "once"))
     ap.add_argument("--home", default=HOME)
     ap.add_argument("--port", type=int, default=PORT)
     args = ap.parse_args(argv)
@@ -513,10 +515,16 @@ def main(argv=None):
         sent = notify("SubMOA alerts work", "This is a test.")
         print("Test sent" if sent else "The test could not be sent")
         return 0 if sent else 1
-    if args.command == "report":
-        if not os.path.exists(space.ledger):
+    if args.command in ("report", "verdict"):
+        if not (os.path.exists(space.ledger)
+                and os.path.exists(space.paper)):
             print("The live space has not run yet", file=sys.stderr)
             return 1
+        if args.command == "verdict":
+            print(live_rule.text(live_rule.evaluate(
+                space.ledger, space.paper,
+                space.clock().astimezone(lf.ET).date())))
+            return 0
         print(json.dumps(live_paper.report(space.ledger, space.paper),
                          indent=2))
         return 0
