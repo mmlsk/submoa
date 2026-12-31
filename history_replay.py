@@ -94,12 +94,14 @@ def when(bar):
 
 
 def month(symbol, size, first):
-    """One calendar month of ETF bars."""
+    """One calendar month of ETF bars, up to the last session of part C.
+    The free plan refuses a request that reaches into today."""
     after = (first + timedelta(days=32)).replace(day=1)
     return kept(f"{symbol}-{size}-{first:%Y-%m}", lambda: ask(
         "/v2/stocks/bars", symbols=symbol, timeframe=size, feed="sip",
         adjustment="raw", start=first.isoformat(),
-        end=(after - timedelta(days=1)).isoformat()).get(symbol, []))
+        end=min(after - timedelta(days=1), PARTS["C"][1]).isoformat(),
+    ).get(symbol, []))
 
 
 def etf_bars(symbol, size, start, end):

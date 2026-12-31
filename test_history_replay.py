@@ -148,6 +148,15 @@ class TestSeal(unittest.TestCase):
 
 
 class TestDownload(unittest.TestCase):
+    def test_no_request_reaches_beyond_part_c(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(hr, "HOME", home), \
+                mock.patch.object(hr, "ask", return_value={}) as ask:
+            hr.month("SPY", "5Min", date(2026, 12, 1))
+            hr.month("SPY", "5Min", date(2024, 2, 1))
+        self.assertEqual([call.kwargs["end"] for call in ask.mock_calls],
+                         ["2026-12-30", "2024-02-29"])
+
     def test_every_page_is_read(self):
         pages = [{"bars": {"SPY": [1]}, "next_page_token": "x"},
                  {"bars": {"SPY": [2]}, "next_page_token": None}]
