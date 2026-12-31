@@ -119,7 +119,7 @@ def rule(ledger, paper, now):
 
 
 def history(paper, now):
-    """Every finished paper trade, the open one's marks, and VIX today."""
+    """Every finished paper trade, and VIX today."""
     trades = live_rule._read(
         paper, "SELECT closed_at,symbol,direction,exit_reason,pnl_usd "
         "FROM positions WHERE status='closed' ORDER BY closed_at,id")
@@ -132,10 +132,7 @@ def history(paper, now):
                           "WHERE quote_at>=? ORDER BY quote_at",
                           (_at(day, OPEN).astimezone(
                               live_rule.UTC).isoformat(),))
-    marks = live_rule._read(
-        paper, "SELECT m.at,m.bid,m.spot FROM marks m JOIN positions p "
-        "ON p.id=m.position_id WHERE p.status='open' ORDER BY m.rowid")
-    return {"results": trades, "vix_today": vix, "open_marks": marks}
+    return {"results": trades, "vix_today": vix}
 
 
 # --------------------------------------------------------------------------- #

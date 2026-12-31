@@ -12,6 +12,27 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.0.0
+
+The paper-trade rules changed, so results from here on are a new series.
+Only the trial day of 2026-12-31 was recorded under the old ones.
+
+- Paper trades use the contract that expires on the next session day
+  instead of the same day. The same-day contract is bought and sold beside
+  each trade for comparison and decides nothing.
+- SPY and QQQ have one position each instead of one between them.
+- The pass or fail rule keeps its looks and limits and judges the new
+  trades (`live_rule_v2_2027-01-04`).
+- Outage alarm: ntfy tells your phone when SubMOA, its computer or its
+  connection has stopped, or was not running at the open.
+- Backup: a checked copy of both databases after every session, plus
+  `submoa backup` and `submoa restore`.
+- `deploy/install.sh` installs and updates SubMOA on a Debian or Ubuntu
+  server, where systemd keeps it running.
+- The page shows both positions, when each contract expires, the outage
+  alarm and the last backup.
+- Scoring is unchanged.
+
 ## 1.4.0
 
 - New design for the page. The first screen now holds the open trade or

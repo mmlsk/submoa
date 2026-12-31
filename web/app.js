@@ -5,7 +5,7 @@ const ETFS = ["SPY", "QQQ", "IWM"], TRADED = ["SPY", "QQQ"];
 const NEEDED = 9, MOST = 13;
 const TIMING = { on_time: "On time", late: "Late", target_hit: "Target already hit",
   stop_hit: "Stop already hit", no_price: "No ETF price" };
-const DECISION = { opened: "Traded", position_open: "Skipped, a position was open", observe_only: "Recorded only",
+const DECISION = { opened: "Traded", position_open: "Skipped, one was already open", observe_only: "Recorded only",
   no_live_option: "Skipped, no live option quote" };
 const PAUSE = { opening_range: "opening range", throttle: "15 min pause", chop: "choppy market" };
 const GATE = { opening_range: "opening range", throttle: "15 min after a signal", chop: "choppy market" };
@@ -47,6 +47,13 @@ const contract = (ticker) => {
   const m = /^\+(\w+)\.(\d+)([A-Z]+)\d+\.([CP])(.+)$/.exec(ticker || "");
   return m ? `${m[1]} ${m[5]} ${m[4] === "C" ? "call" : "put"}` : "–";
 };
+/* +SPY.05JAN2027.C730 expires on 5 Jan. */
+const expiry = (ticker) => {
+  const m = /\.(\d+)([A-Z])([A-Z]+)\d+\./.exec(ticker || "");
+  return m ? `${Number(m[1])} ${m[2]}${m[3].toLowerCase()}` : "–";
+};
+/* What all open positions are worth together; null if one has no quote yet. */
+const openValue = (held) => (held.some((p) => p.usd_now == null) ? null : held.reduce((sum, p) => sum + p.usd_now, 0));
 
 /* Until you pick an ETF, the chart follows the open position. */
 let chosen = sessionStorage.getItem("etf"), selected = chosen || "SPY";
@@ -81,7 +88,7 @@ const leading = (s) => (s.put_score > s.call_score ? "put" : "call");
 /* ---- now: the open trade, or the day so far ---- */
 
 function drawState() {
-  const { open_position: p, open_position_mark: mark, open_position_usd: value, open_marks: marks = [], results = [], rule } = data.live;
+  const { open_positions: held, results = [], rule } = data.live;
   const box = $("state"), { open, from, now } = session();
   const chart = data.charts.SPY, shown = chart ? chart.date : sessionDate(Date.now());
   const trades = results.filter((r) => sessionDate(r.closed_at) === shown), total = trades.reduce((sum, r) => sum + r.pnl_usd, 0);
@@ -89,14 +96,17 @@ function drawState() {
   const start = rule && rule.starts_at;
   const trial = start && Date.parse(start) > Date.now()
     ? `<p>${shown < sessionDate(start) && trades.length ? "Trial day, not counted. " : ""}Counting starts ${weekday(start)}, ${clock(start)}.</p>` : "";
-  box.classList.toggle("held", Boolean(p));
-  if (p) {
-    const bids = marks.map((m) => m.bid).filter((v) => v != null);
-    box.innerHTML = `<h2>${contract(p.option_ticker)} open since ${clock(p.opened_at)}</h2>
+  box.classList.toggle("held", held.length > 0);
+  if (held.length) {
+    const value = openValue(held), one = held.length === 1;
+    const fact = (name, content) => `<div><dt>${name}</dt><dd>${content}</dd></div>`;
+    box.innerHTML = `<div><h2>${one ? `${contract(held[0].option_ticker)} open since ${clock(held[0].opened_at)}` : `${held.length} positions open`}</h2>
       <div class="figure">${value == null ? "–" : `<span class="${tone(value)}" data-live="value">${signed(value)}</span>`}<small>${value == null ? "no option quote yet" : "USD if sold now"}</small></div>
-      <div class="chart" id="scale" role="img"></div>
-      <dl class="facts"><div><dt>Paid</dt><dd>${num(p.entry_ask)}</dd></div><div><dt>Bid now</dt><dd data-live="bid">${num(mark && mark.bid)}</dd></div><div><dt>Best bid</dt><dd>${bids.length ? num(Math.max(...bids)) : "–"}</dd></div><div><dt>Closed ${name}</dt><dd>${money(total)}</dd></div></dl>`;
-    drawScale(p, mark);
+      <p>${trades.length ? `Closed ${name}: ${money(total)} USD, ${plural(trades.length, "trade")}.` : `Nothing closed ${name}.`}</p></div>${
+      held.map((p) => `<section class="position">${one ? "" : `<h3>${contract(p.option_ticker)}<span>since ${clock(p.opened_at)}</span>${p.usd_now == null ? "" : `<b data-live="value-${p.symbol}">${money(p.usd_now)}</b>`}</h3>`}
+        <div class="chart" id="scale-${p.symbol}" role="img"></div>
+        <dl class="facts">${fact("Paid", num(p.entry_ask))}${fact("Bid now", `<span data-live="bid-${p.symbol}">${num(p.mark && p.mark.bid)}</span>`)}${fact("Best bid", num(p.best_bid))}${fact("Expires", expiry(p.option_ticker))}</dl></section>`).join("")}`;
+    for (const p of held) drawScale(p);
     return;
   }
   const near = !open ? null : TRADED.map((etf) => [etf, data.state.symbols[etf]]).filter(([, s]) => scoredToday(s) && !s.gate)
@@ -111,10 +121,10 @@ function drawState() {
 }
 
 /* The stop-to-target ruler. The target is always on the right. */
-function drawScale(p, mark) {
+function drawScale(p) {
   const up = p.direction === "CALL" ? 1 : -1, range = Math.abs(p.tp1 - p.stop);
-  const spot = mark && mark.spot;
-  put("scale", 70, `Stop ${num(p.stop)}, entry ${num(p.entry_spot)}, now ${num(spot)}, target ${num(p.tp1)}`, (width) => {
+  const spot = p.mark && p.mark.spot;
+  put(`scale-${p.symbol}`, 70, `Stop ${num(p.stop)}, entry ${num(p.entry_spot)}, now ${num(spot)}, target ${num(p.tp1)}`, (width) => {
     const x = (v) => width * Math.max(0, Math.min(1, up * (v - p.stop) / range)), base = 34;
     let out = line(0, base, width, base, 'stroke="var(--control)"');
     for (const v of steps(Math.min(p.stop, p.tp1), Math.max(p.stop, p.tp1), 18)) out += line(x(v), base, x(v), base + 5, 'stroke="var(--control)"');
@@ -159,14 +169,14 @@ function drawRulers() {
 
 function frame(chart, width) {
   const small = width < 560, right = small ? 48 : 60, plot = width - right, slot = plot / chart.slots;
-  return { small, right, plot, slot, top: 8, price: small ? 220 : 264, half: small ? 44 : 54, x: (minute) => (minute - 570) / 5 * slot };
+  return { small, right, plot, slot, top: 8, price: (small ? 220 : 264) + room, half: small ? 44 : 54, x: (minute) => (minute - 570) / 5 * slot };
 }
 
 const minuteTime = (chart, minute) => clock(new Date(Date.parse(chart.opens_at) + (minute - 570) * 60000));
 const minuteOf = (chart, iso) => 570 + (Date.parse(iso) - Date.parse(chart.opens_at)) / 60000;
 const vixToday = (chart) => (data.live.vix_today || []).map((p) => [minuteOf(chart, p.quote_at), p.value])
   .filter(([minute]) => minute >= 570 && minute <= 570 + chart.slots * 5);
-let slotWidth = 1;
+let slotWidth = 1, room = 0;
 
 function drawPrice() {
   const chart = data.charts[selected];
@@ -175,7 +185,7 @@ function drawPrice() {
     $("price").innerHTML = `<div class="empty">No price bars yet. They arrive a few seconds after SubMOA starts.</div>`;
     return;
   }
-  const { live } = data, held = live.open_position && live.open_position.symbol === selected ? live.open_position : null;
+  const { live } = data, held = live.open_positions.find((p) => p.symbol === selected);
   const signals = live.recent_signals.filter((s) => s.symbol === selected && s.signal_ts.slice(0, 10) === chart.date);
   const trades = live.recent_positions.filter((p) => p.symbol === selected && sessionDate(p.opened_at) === chart.date);
   const last = chart.bars[chart.bars.length - 1], vix = vixToday(chart);
@@ -217,7 +227,7 @@ function drawPrice() {
     let results = "";
     for (const t of trades) {
       const from = g.x(minuteOf(chart, t.opened_at)), to = g.x(t.closed_at ? minuteOf(chart, t.closed_at) : last[0] + 5);
-      const wide = Math.max(3, to - from), exit = t.exit_spot ?? (t === held || t.status === "open" ? (live.open_position_mark || {}).spot : null);
+      const wide = Math.max(3, to - from), exit = t.exit_spot ?? (t.status === "open" && held && held.mark ? held.mark.spot : null);
       const edge = (v, colour) => rect(from, Math.min(y(v), y(t.entry_spot)), wide, Math.abs(y(v) - y(t.entry_spot)), `fill="var(${colour})" opacity=".2"`);
       out += edge(t.tp1, "--up") + edge(t.stop, "--down");
       /* The result stands on the side the price moved away from, clear of the bars,
@@ -344,7 +354,7 @@ function drawComponents() {
 function drawOutcomes() {
   const { timing, decisions, signals } = data.live;
   const left = ["late", "target_hit", "stop_hit", "no_price"].filter((key) => timing[key]);
-  const rows = [["traded", decisions.opened, "traded"], ["skipped, a position was open", decisions.position_open, "skipped"],
+  const rows = [["traded", decisions.opened, "traded"], ["skipped, one was already open", decisions.position_open, "skipped"],
     ["skipped, no live option quote", decisions.no_live_option, "skipped"], ["IWM, recorded only", decisions.observe_only, "watched"],
     ...left.map((key) => [`left out, ${{ late: "found late", target_hit: "target already hit", stop_hit: "stop already hit", no_price: "no ETF price" }[key]}`, timing[key], "left"])].filter((r) => r[1]);
   $("ledger-note").textContent = `${plural(signals, "signal")} since ${data.state.forward_start_utc ? date(data.state.forward_start_utc) : "the start"}`;
@@ -370,6 +380,7 @@ function drawSignals() {
     const found = s.lag_minutes < 60 ? `${num(s.lag_minutes, 1)} min` : `${num(s.lag_minutes / 60, 1)} h`;
     const none = `<span class="faint">–</span>`, quote = s.option_bid == null ? none : `${num(s.option_bid)} / ${num(s.option_ask)}`, sold = trade && trade.exit_bid != null ? num(trade.exit_bid) : none;
     const value = trade && trade.pnl_usd != null ? money(trade.pnl_usd) : none;
+    const ends = s.option_ticker && expiry(s.option_ticker) !== day(own) ? `<small title="Expires">${expiry(s.option_ticker)}</small>` : "";
     const icon = `<svg class="arrow" width="11" height="9" aria-hidden="true">${arrow(5.5, up > 0 ? 0 : 9, up, `fill="var(${s.timing === "on_time" ? "--signal" : "--other"})"`)}</svg>`;
     const mark = scores[s.ledger_id];
     let out = "";
@@ -379,7 +390,7 @@ function drawSignals() {
       shown = own;
     }
     return `${out}<tr><td class="wide">${clock(s.first_seen_at)}</td><td class="name">${icon}${own === chartDate(s.symbol)
-      ? `<button class="find" data-key="find-${s.ledger_id}" data-etf="${s.symbol}" data-ts="${s.signal_ts}" title="Show in the chart">${name}</button>` : name}</td><td class="wide num">${score(mark)}</td><td class="wide num">${found}</td><td class="what">${what}</td><td class="wide num">${num(s.vix, 1)}</td><td class="quote num">${quote}${trade && trade.exit_bid != null ? `<span class="narrow">, sold ${sold}</span>` : ""}</td><td class="wide num">${sold}</td><td class="result num">${value}</td><td class="meta">${clock(s.first_seen_at)}, score ${score(mark)}, found after ${found}, VIX ${num(s.vix, 1)}</td></tr>`;
+      ? `<button class="find" data-key="find-${s.ledger_id}" data-etf="${s.symbol}" data-ts="${s.signal_ts}" title="Show in the chart">${name}</button>` : name}${ends}</td><td class="wide num">${score(mark)}</td><td class="wide num">${found}</td><td class="what">${what}</td><td class="wide num">${num(s.vix, 1)}</td><td class="quote num">${quote}${trade && trade.exit_bid != null ? `<span class="narrow">, sold ${sold}</span>` : ""}</td><td class="wide num">${sold}</td><td class="result num">${value}</td><td class="meta">${clock(s.first_seen_at)}, score ${score(mark)}, found after ${found}, VIX ${num(s.vix, 1)}</td></tr>`;
   }).join("");
   const heads = [["Time"], ["Signal"], ["Score", 1], ["Found after", 1], ["What happened"], ["VIX", 1], ["Bid / ask", 1], ["Sold", 1], ["Result, USD", 1]];
   const count = live.recent_signals.length;
@@ -394,6 +405,8 @@ function drawResults() {
   $("results-note").textContent = rows.length ? `${plural(rows.length, "trade")}${paper.unpriced ? `, ${paper.unpriced} without an exit price` : ""}` : "";
   $("results-facts").innerHTML = [["Total, USD", rows.length ? money(paper.total_usd_one_contract) : "–"], ["Won", rows.length ? `${values.filter((v) => v > 0).length} of ${rows.length}` : "–"],
     ["Average", rows.length ? signed(paper.total_usd_one_contract / rows.length) : "–"], ["Lowest", rows.length ? signed(Math.min(...values)) : "–"]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  const pair = data.live.beside_same_day;
+  $("beside").innerHTML = pair.pairs ? `The same ${plural(pair.pairs, "trade")} in the contract that expires the same day: ${money(pair.same_day_usd)}. In the next expiry: ${money(pair.next_day_usd)}.` : "";
   /* As tall as the panel beside it allows. */
   const own = $("results").parentElement, beside = [$("ledger"), $("conditions")].find((el) => el.offsetTop === own.offsetTop);
   const height = beside ? Math.max(180, Math.min(520, beside.offsetHeight - own.offsetHeight + $("results").offsetHeight)) : 220, foot = 24;
@@ -476,8 +489,8 @@ function drawStatus() {
     : live.errors.length ? `Data problem: ${live.errors.join("; ")}`
       : late.length ? `Price bars are late or incomplete for ${late.join(", ")}. SubMOA asks again every minute.` : "";
   $("alert").classList.toggle("soft", !stopped && !live.errors.length);
-  const held = live.open_position;
-  document.title = held ? `${live.open_position_usd == null ? "Open" : signed(live.open_position_usd)} · ${contract(held.option_ticker)} · SubMOA` : "SubMOA";
+  const held = live.open_positions, value = openValue(held);
+  document.title = held.length ? `${value == null ? "Open" : signed(value)} · ${held.length === 1 ? contract(held[0].option_ticker) : `${held.length} open`} · SubMOA` : "SubMOA";
   $("notes").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. Running figures are not a verdict. SubMOA ${live.version}.`;
 }
 
@@ -489,7 +502,11 @@ function draw() {
   $("main").hidden = false;
   const figures = () => new Map([...document.querySelectorAll("[data-live]")].map((el) => [el.dataset.live, el]));
   const before = new Map([...figures()].map(([key, el]) => [key, el.textContent]));
+  room = 0;
   run([drawStatus, drawState, drawRulers, drawComponents, drawPrice, drawOutcomes, drawSignals, drawResults, drawRule, drawChannels]);
+  /* Two open positions make the left column taller; the chart takes up the rest. */
+  room = Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("price").getBoundingClientRect().bottom);
+  if (room > 8) run([drawPrice]); else room = 0;
   for (const [key, el] of figures()) if (before.has(key) && before.get(key) !== el.textContent) el.classList.add("fresh");
 }
 
@@ -516,7 +533,7 @@ async function refresh() {
   const focused = document.activeElement && document.activeElement.dataset.key;
   const [state, live, charts] = files.map((file) => JSON.parse(file));
   data = { state, live, charts };
-  if (!chosen && data.live.open_position) selected = data.live.open_position.symbol;
+  if (!chosen && live.open_positions.length && !live.open_positions.some((p) => p.symbol === selected)) selected = live.open_positions[0].symbol;
   draw();
   if (focused) focusOn(ETFS.includes(focused) ? selected : focused);
 }

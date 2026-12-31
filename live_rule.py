@@ -1,8 +1,9 @@
 """The live space's pass/fail rule. Reads only; records nothing.
 
 Rule, reasons and limits: docs/live-space-rule.md, fixed on 2026-12-31
-before the first counted session. Changing a number here means a new
-version and a new start date.
+before the first counted session. v2 differs from v1 only in the trades
+it judges: the next expiry, and one position per ETF. Changing a number
+here means a new version and a new start date.
 """
 import math
 import sqlite3
@@ -13,8 +14,8 @@ from datetime import date, datetime, timedelta, timezone
 import live_forward as lf
 import live_paper as lp
 
-RULE_VERSION = "live_rule_v1_2027-01-04"
-PAPER_VERSION = "live_paper_v1_2026-12-31"   # the trades it judges
+RULE_VERSION = "live_rule_v2_2027-01-04"
+PAPER_VERSION = "live_paper_v2_2026-12-31"   # the trades it judges
 START = date(2027, 1, 4)
 LOOKS = (40, 80, 160, 240)      # counted sessions; the first can only stop
 FIRST_PASS_LOOK = 80

@@ -12,8 +12,10 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from unittest import mock
 
+import live_backup
 import live_forward as lf
 import live_page
+import live_phone
 import live_rule
 import live_space as ls
 from scanner import Bar, Signal
@@ -175,6 +177,9 @@ class TestCheck(Case):
     def test_all_working_in_the_session(self):
         self.space.quotes_from = self.quotes()
         self.space.tick()
+        with mock.patch.object(live_phone, "set_alarm", return_value=True):
+            self.space.keep_alarm(self.now)
+        self.space.back_up(self.now)
         self.assertEqual(set(self.states().values()), {"ok"})
 
     def test_delayed_options_are_a_problem_only_in_the_session(self):
@@ -240,6 +245,22 @@ class TestCheck(Case):
             self.assertEqual(self.run_minutes(6),
                              ["Opening check: Power (this Mac)"])
 
+    def test_each_side_of_the_alarm_and_the_copy(self):
+        self.space.tick()
+        self.assertEqual((self.states()["Outage alarm"],
+                          self.states()["Backup"]), ("unknown", "unknown"))
+        with mock.patch.object(live_phone, "set_alarm", return_value=False):
+            self.space.keep_alarm(self.now)
+        self.assertEqual(self.states()["Outage alarm"], "problem")
+        with mock.patch.object(live_phone, "set_alarm", return_value=True):
+            self.space.keep_alarm(self.now)
+        self.assertEqual(self.states()["Outage alarm"], "ok")
+        self.space.back_up(self.now)
+        self.now += timedelta(minutes=13)
+        self.assertEqual(self.states()["Outage alarm"], "problem")
+        self.now += timedelta(days=2)
+        self.assertEqual(self.states()["Backup"], "problem")
+
     def run_minutes(self, count):
         class Stop(Exception):
             pass
@@ -281,6 +302,188 @@ class TestCheck(Case):
                          ["Data problem", "Data is back"])
 
 
+class TestOutageAlarm(Case):
+    """ntfy holds one message per session; only silence lets it arrive."""
+
+    def setUp(self):
+        super().setUp()
+        self.held, self.calls = {}, 0
+
+        def hold(name, due, title, text):
+            self.assertLess(due - self.now, timedelta(days=3))
+            self.calls += 1
+            self.held[name] = due
+            return True
+        for name, fake in (("set_alarm", hold),
+                           ("clear_alarm", self.held.pop)):
+            patch = mock.patch.object(live_phone, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def follow(self, start, end):
+        """Every minute from start to end; nothing may ever fall due."""
+        self.now = start
+        while self.now < end:
+            self.space.keep_alarm(self.now)
+            for due in self.held.values():
+                self.assertGreater(due, self.now)
+            self.now += timedelta(minutes=1)
+
+    def test_a_running_week_never_raises_it(self):
+        self.follow(at(8, 0, day=date(2027, 1, 14)),
+                    at(8, 0, day=date(2027, 1, 20)))     # long weekend
+        self.assertEqual(len(self.held), 1)
+        self.assertLess(self.calls, 4 * 100)     # sent over four sessions
+
+    def test_silence_in_the_session_arrives_within_12_minutes(self):
+        self.follow(at(9, 0), at(11, 3))
+        due = self.held["submoa-2027-01-05"]
+        self.assertGreater(due, at(11, 9))
+        self.assertLess(due, at(11, 15))
+
+    def test_a_missed_start_arrives_12_minutes_after_the_open(self):
+        self.follow(at(15, 50), at(17, 0))
+        self.assertEqual(self.held, {
+            "submoa-2027-01-06": at(9, 42, 0, day=date(2027, 1, 6))})
+
+    def test_a_long_holiday_gets_an_earlier_reminder(self):
+        self.follow(at(16, 10, day=date(2026, 12, 31)),
+                    at(16, 30, day=date(2026, 12, 31)))
+        due = self.held["submoa-2027-01-04"]
+        self.assertEqual(due.astimezone(ET).date(), date(2027, 1, 3))
+
+    def test_a_refusal_is_tried_again_and_keeps_the_old_one(self):
+        self.follow(at(9, 0), at(10, 0))
+        old = self.space.alarm
+        with mock.patch.object(live_phone, "set_alarm", return_value=False):
+            self.now = at(10, 6)
+            self.space.keep_alarm(self.now)
+        self.assertEqual((self.space.alarm, self.space.alarm_refused),
+                         (old, True))
+        self.space.keep_alarm(self.now)
+        self.assertFalse(self.space.alarm_refused)
+
+    def test_stopping_on_purpose_clears_it(self):
+        for now in (at(11, 0), at(16, 5), at(20, 0)):
+            self.now, self.space.alarm = now, None
+            self.held.clear()
+            self.space.keep_alarm(now)
+            with mock.patch.object(live_phone, "clear_alarm",
+                                   lambda name: self.held.pop(name, None)):
+                ls.forget_alarm(self.space)
+            self.assertEqual(self.held, {})
+
+    def test_the_request_and_its_removal(self):
+        mock.patch.stopall()
+        with mock.patch.dict(os.environ, {
+                "NTFY_TOPIC": "t", "NTFY_URL": "", "NTFY_TOKEN": ""}), \
+                mock.patch("urllib.request.urlopen") as sent:
+            self.assertTrue(live_phone.set_alarm(
+                "submoa-x", at(11, 0, 0), "title", "text"))
+            self.assertTrue(live_phone.clear_alarm("submoa-x"))
+        first, second = (call.args[0] for call in sent.call_args_list)
+        body = json.loads(first.data)
+        self.assertEqual((body["sequence_id"], body["delay"]),
+                         ("submoa-x", str(int(at(11, 0, 0).timestamp()))))
+        self.assertEqual((second.method, second.full_url),
+                         ("DELETE", "https://ntfy.sh/t/submoa-x"))
+
+
+class TestAfterAnOutage(Case):
+    def told(self, seen, now):
+        self.space.seen, self.now = seen, now
+        with mock.patch.object(ls, "tell") as told:
+            ls.missed(self.space, now)
+        return [call.args for call in told.call_args_list]
+
+    def test_the_gap_is_named_once_it_is_over(self):
+        self.assertEqual(self.told(at(10, 5), at(10, 16)), [])
+        self.assertIn("from 5 Jan, 16:05 to 5 Jan, 16:40",
+                      self.told(at(10, 5), at(10, 40))[0][1])
+        self.assertIn("from 5 Jan, 15:30 to", self.told(
+            at(16, 0, day=date(2027, 1, 4)), at(10, 40))[0][1])
+        self.assertEqual(self.told(at(16, 0, day=date(2027, 1, 4)),
+                                   at(9, 35)), [])
+        self.assertEqual(self.told(None, at(10, 40)), [])
+
+    def test_the_last_run_is_remembered(self):
+        self.space.tick()
+        later = ls.Space(self.home)
+        later.look_back()
+        self.assertEqual(later.seen, self.now)
+
+
+class TestBackup(Case):
+    def setUp(self):
+        super().setUp()
+        self.copies = os.path.join(os.path.dirname(self.home), "copies")
+        patch = mock.patch.dict(os.environ, {"BACKUP_DIR": self.copies})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.space.tick()
+
+    def test_one_copy_after_each_session(self):
+        self.now = at(16, 22)
+        self.assertTrue(self.space.back_up(self.now))
+        self.assertFalse(self.space.back_up(at(23, 0)))
+        self.assertFalse(self.space.back_up(at(9, 0, day=date(2027, 1, 6))))
+        self.assertTrue(self.space.back_up(
+            at(16, 22, day=date(2027, 1, 6))))
+        self.assertEqual(live_backup.days(self.copies),
+                         ["2027-01-05", "2027-01-06"])
+
+    def test_a_copy_from_the_session_does_not_replace_the_one_after(self):
+        self.now = at(12, 0)
+        live_backup.save(self.home, self.now, "1")
+        self.space.look_back()
+        self.assertTrue(self.space.back_up(at(16, 22)))
+        self.assertEqual(live_backup.newest(self.home), at(16, 22))
+
+    def test_restored_copy_is_the_same_and_nothing_is_overwritten(self):
+        path = live_backup.save(self.home, self.now, "1")
+        self.assertEqual(sorted(os.listdir(path)),
+                         ["ledger.db", "manifest.json", "paper.db"])
+        with self.assertRaises(FileExistsError):
+            live_backup.restore(path, self.home)
+        empty = os.path.join(self.copies, "new")
+        live_backup.restore(path, empty)
+        for name in live_backup.FILES:
+            self.assertEqual(
+                live_backup._counts(os.path.join(self.home, name)),
+                live_backup._counts(os.path.join(empty, name)))
+
+    def test_a_damaged_copy_is_refused(self):
+        path = live_backup.save(self.home, self.now, "1")
+        with open(os.path.join(path, "paper.db"), "r+b") as handle:
+            handle.seek(4096)
+            handle.write(b"x" * 64)
+        with self.assertRaises(ValueError):
+            live_backup.verify(path)
+
+    def test_a_failure_is_told_once_and_tried_again(self):
+        with mock.patch.object(live_backup, "save",
+                               side_effect=OSError("disk full")), \
+                mock.patch.object(ls, "tell") as told:
+            for minute in (22, 23, 53):
+                self.space.back_up(at(16, minute))
+        self.assertEqual(told.call_count, 1)
+        self.assertEqual(ls._copy(self.space)[0], "problem")
+        self.assertTrue(self.space.back_up(at(17, 24)))
+        self.assertEqual(ls._copy(self.space)[0], "ok")
+
+    def test_thirty_days_and_the_first_of_each_month_are_kept(self):
+        for n in range(100):
+            name = str(date(2027, 1, 3) + timedelta(n))
+            os.makedirs(os.path.join(self.copies, name))
+            with open(os.path.join(self.copies, name, "manifest.json"), "w"):
+                pass
+        live_backup.prune(self.copies)
+        left = live_backup.days(self.copies)
+        self.assertEqual(left[:3], ["2027-01-03", "2027-02-01",
+                                    "2027-03-01"])
+        self.assertEqual((len(left), left[-1]), (33, "2027-04-12"))
+
+
 class TestAlertsAndPage(Case):
     def test_nothing_is_sent_without_a_topic(self):
         with mock.patch.dict(os.environ, {"NTFY_TOPIC": ""}), \
@@ -304,7 +507,7 @@ class TestAlertsAndPage(Case):
         closed = {"option_ticker": "+SPY.05JAN2027.C730", "status": "closed",
                   "pnl_usd": 56.7, "exit_reason": "TP1", "entry_ask": 1.52,
                   "exit_bid": 2.1, "premium_return": .3714}
-        got = ls.messages({"closed": closed, "signals": [
+        got = ls.messages({"closed": [closed], "signals": [
             opened, {**opened, "decision": "position_open"}]})
         self.assertEqual(len(got), 2)
         self.assertEqual(got[0], (
@@ -313,7 +516,7 @@ class TestAlertsAndPage(Case):
             "Paper trade, one contract."))
         self.assertEqual(got[1][0], "Opened: SPY 730 call at 1.52")
         self.assertIn("VIX unknown", got[1][1])
-        got = ls.messages({"closed": {**closed, "status": "unpriced"},
+        got = ls.messages({"closed": [{**closed, "status": "unpriced"}],
                            "signals": []})
         self.assertIn("No exit price", got[0][1])
 
@@ -517,14 +720,29 @@ class TestCommands(Case):
                 self.assertIn(part, told)
             with open(self.space.live) as handle:
                 live = json.load(handle)
-            live.update(open_position={
-                "option_ticker": "+SPY.05JAN2027.P730"},
-                open_position_usd=-12.3)
+            live.update(open_positions=[
+                {"option_ticker": "+SPY.05JAN2027.P730", "usd_now": -12.3},
+                {"option_ticker": "+QQQ.05JAN2027.P669", "usd_now": None}])
             live["paper"].update(closed=2, total_usd_one_contract=5)
             ls.write_json(self.space.live, live)
             told = self.run_main("status")[1]
-            self.assertIn("Open: SPY 730 put, -12.30 USD if sold now", told)
+            self.assertIn("Open: SPY 730 put, -12.30 USD if sold now\n"
+                          "Open: QQQ 669 put\n", told)
+            self.assertNotIn("No open position", told)
             self.assertIn("Paper trades closed: 2, total +5.00 USD", told)
+
+    def test_backup_and_restore(self):
+        self.space.tick()
+        code, told = self.run_main("backup")
+        path = told.strip().rsplit(": ", 1)[1]
+        self.assertEqual((code, os.path.isdir(path)), (0, True))
+        code, told = self.run_main("restore", path)
+        self.assertEqual((code, "Nothing was restored" in told), (1, True))
+        self.assertEqual(self.run_main("restore")[0], 1)
+        for name in live_backup.FILES:
+            os.remove(os.path.join(self.home, name))
+        code, told = self.run_main("restore", path)
+        self.assertEqual((code, "0 signals" in told), (0, True))
 
     def test_stop_when_nothing_runs(self):
         self.assertEqual(self.run_main("stop"), (0, "SubMOA is not running\n"))

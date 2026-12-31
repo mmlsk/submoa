@@ -4,7 +4,7 @@
 
 SubMOA scores US stocks and ETFs every five minutes on 13 chart
 conditions and tests, on paper and in the open, whether its signals make
-money with same-day options.
+money with short-dated options.
 
 **There is no evidence yet that they do.** The rule that will decide was
 fixed before the first counted session. This is research software, not
@@ -32,12 +32,14 @@ git clone https://github.com/mmlsk/submoa.git && cd submoa
 | `submoa status` | Is it running, and what is it doing |
 | `submoa check` | Test every data channel, recording nothing |
 | `submoa alerts` | Show the phone-alert topic and send a test |
+| `submoa backup` `restore` | Copy the databases, or bring a copy back |
 | `submoa connect` `disconnect` | Optional: add or remove your own Freedom24 key (Mac only) |
 | `submoa report` | Running figures |
 | `submoa verdict` | The pass or fail rule, at its fixed looks only |
 
 The page opens only on the computer that runs it. It works while that
-computer is awake and online.
+computer is awake and online, and your phone is told when it is not. To
+run it day and night, put it [on a server](docs/server.md).
 
 ## How a signal becomes a paper trade
 
@@ -50,7 +52,7 @@ It follows SPY, QQQ and IWM and sends no orders. Full rules:
 
 ![Results are judged after 40, 80, 160 and 240 sessions; chart of how often the rule passes or stops](docs/img/pass-fail-rule.svg)
 
-A strategy with no edge passes about 2% of the time. A real but small one
+A strategy with no edge passes about 1% of the time. A real but small one
 is often missed. Full rule:
 [docs/live-space-rule.md](docs/live-space-rule.md).
 
@@ -72,7 +74,9 @@ combined.
 | | |
 |---|---|
 | [Scanner](docs/scanner.md) | The 13 conditions, trade plans, Pine script, known limits |
-| [Live space](docs/live-space.md) | Timing, quotes, paper trades, phone alerts |
+| [Live space](docs/live-space.md) | Timing, quotes, paper trades, phone alerts, backup |
+| [On a server](docs/server.md) | Installing, moving the data, updating |
+| [Language model](docs/llm-space.md) | Plan for a model that reads and never decides |
 | [Pass or fail rule](docs/live-space-rule.md) | What counts, when it is judged, how well it works |
 | [Architecture](docs/architecture.md) | How the parts fit together |
 | [Audits](docs/audits/README.md) | Dated reasoning behind each decision |
