@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171719">
+<title>SubMOA</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/public-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1><img src="/mark.svg" alt="" width="24" height="24">SubMOA</h1>
+  <div class="status" id="status">Loading</div>
+</header>
+<div class="alert" id="alert" role="status"></div>
+<main id="main" hidden>
+  <section class="panel position" id="position" aria-label="Paper position"></section>
+
+  <section class="panel wide" aria-label="Price and score">
+    <div class="tabs" id="tabs" role="tablist" aria-label="ETF"></div>
+    <div class="readout" id="readout"></div>
+    <div class="chart" id="price" tabindex="0" role="img"></div>
+  </section>
+
+  <section class="panel narrow" aria-label="Score by condition">
+    <div class="head"><h2>Score by condition</h2><span id="score-at"></span></div>
+    <div id="components"></div>
+  </section>
+
+  <section class="panel wide" aria-label="Paper results">
+    <div class="head"><h2>Paper results</h2><span id="results-note"></span></div>
+    <div class="chart" id="results" role="img"></div>
+  </section>
+
+  <section class="panel narrow" aria-label="What happened to each signal">
+    <div class="head"><h2>What happened to each signal</h2><span id="funnel-note"></span></div>
+    <div id="funnel"></div>
+  </section>
+
+  <section class="panel full" aria-label="Pass or fail test">
+    <div class="head"><h2>Pass or fail test</h2><span id="rule-note"></span></div>
+    <div class="chart" id="rule" role="img"></div>
+    <p class="faint">One block is one counted session. The result is judged only at the four marks.</p>
+  </section>
+
+  <section class="panel wide" aria-label="Price bars received">
+    <div class="head"><h2>Price bars received</h2><span id="coverage-note"></span></div>
+    <div class="chart" id="coverage" role="img"></div>
+    <div class="head second"><h2>VIX</h2><span id="vix-note"></span></div>
+    <div class="chart" id="vix" role="img"></div>
+  </section>
+
+  <section class="panel narrow" aria-label="Data channels">
+    <div class="head"><h2>Data channels</h2><span id="channels-note"></span></div>
+    <ul id="channels"></ul>
+  </section>
+
+  <section class="full" aria-label="Signals">
+    <h2 class="title">Signals</h2>
+    <div class="scroll" id="signals" tabindex="0"></div>
+  </section>
+
+  <section class="full" aria-label="Paper trades">
+    <h2 class="title">Paper trades</h2>
+    <div class="scroll" id="trades" tabindex="0"></div>
+  </section>
+</main>
+<footer id="notes"></footer>
+<script src="/app.js"></script>
+</body>
+</html>

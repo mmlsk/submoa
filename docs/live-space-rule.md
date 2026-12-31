@@ -32,6 +32,8 @@ and prices are those already recorded with each paper trade.
 
 ## Decisions
 
+![Looks at 40, 80, 160 and 240 sessions, and how often the rule passes, stops or stays inconclusive](img/pass-fail-rule.svg)
+
 Results are judged only after 40, 80, 160 and 240 counted sessions. With
 no session lost, those end on 2027-03-02, 2027-04-28, 2027-08-23 and
 2027-12-15. You can watch the running figures at any time; they decide

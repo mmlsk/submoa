@@ -12,6 +12,17 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 1.2.0
+
+- New page: price bars with VWAP and key levels, the score through the
+  day, all 13 conditions, paper results, what happened to each signal,
+  progress of the pass or fail test, price bars received, VIX and data
+  channels.
+- `submoa start`, `stop` and `restart` run it in the background.
+- README rewritten with diagrams; the scanner reference moved to
+  `docs/scanner.md`.
+- Scoring, recording, paper trades and the rule are unchanged.
+
 ## 1.1.0
 
 - Pass/fail rule for the live space, fixed before counting starts on
