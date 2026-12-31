@@ -143,6 +143,93 @@ class TestScan(Case):
                 pass
 
 
+class TestCheck(Case):
+    def quotes(self, delay=0, bid=1.50):
+        def answer(tickers):
+            out = {}
+            for ticker in tickers:
+                etf = ticker.endswith(".US")
+                stamp = (self.now - timedelta(minutes=0 if etf else delay)) \
+                    .replace(tzinfo=None).isoformat()
+                price = 730.0 if etf else bid
+                out[ticker] = {"bbp": price, "bap": price + .02,
+                               "bbt": stamp, "bat": stamp, "UTCOffset": -300}
+            return out
+        return answer
+
+    def states(self):
+        with mock.patch.object(ls, "_get", return_value={
+                "healthy": True, "version": "1.0.0"}), \
+                mock.patch.dict(os.environ, {"NTFY_TOPIC": "t"}):
+            return {name.split(" (")[0]: state
+                    for name, state, _ in ls.check(self.space)}
+
+    def test_all_working_in_the_session(self):
+        self.space.quotes_from = self.quotes()
+        self.space.tick()
+        self.assertEqual(set(self.states().values()), {"ok"})
+
+    def test_delayed_options_are_a_problem_only_in_the_session(self):
+        self.space.quotes_from = self.quotes(delay=15)
+        states = self.states()
+        self.assertEqual((states["ETF quotes"], states["Option quotes"]),
+                         ("ok", "problem"))
+        self.now = at(18, 0)
+        self.assertEqual(self.states()["Option quotes"], "unknown")
+
+    def test_each_failure_is_reported_on_its_own(self):
+        self.broken["SPY"] = OSError("down")
+        states = self.states()         # quotes_from answers nothing
+        self.assertEqual(
+            [k for k, v in states.items() if v == "problem"],
+            ["Price bars", "ETF quotes", "Option quotes"])
+        self.assertEqual(states["Ledger"], "unknown")
+
+    def test_old_bars_are_a_problem_in_the_session(self):
+        self.behind = timedelta(minutes=30)
+        self.assertEqual(self.states()["Price bars"], "problem")
+
+    def run_minutes(self, count):
+        class Stop(Exception):
+            pass
+        left = [count]
+
+        def sleep(seconds):
+            self.now += timedelta(seconds=seconds)
+            left[0] -= 1
+            if not left[0]:
+                raise Stop
+        with mock.patch.object(ls, "notify") as sent, \
+                mock.patch("builtins.print"), \
+                self.assertRaises(Stop):
+            ls.run(self.space, sleep)
+        return [call.args[0] for call in sent.call_args_list]
+
+    def test_opening_check_is_sent_once_a_day(self):
+        self.now = at(9, 38)
+        with mock.patch.object(ls, "check", return_value=[
+                ("Page", "ok", "x"), ("VIX", "problem", "y")]):
+            sent = self.run_minutes(6)
+        self.assertEqual(sent, ["Opening check: VIX"])
+
+    def test_a_lasting_failure_is_told_once_and_so_is_recovery(self):
+        self.space.checked_on = self.now.date()
+        self.broken = {s: OSError("down") for s in ls.SYMBOLS}
+        self.assertEqual(self.run_minutes(5), ["Data problem"])
+        self.setUp()
+        self.space.checked_on = self.now.date()
+        self.broken = {s: OSError("down") for s in ls.SYMBOLS}
+        original = self.space.tick
+
+        def tick():
+            if self.now >= at(10, 9):
+                self.broken = {}
+            return original()
+        self.space.tick = tick
+        self.assertEqual(self.run_minutes(6),
+                         ["Data problem", "Data is back"])
+
+
 class TestAlertsAndPage(Case):
     def test_nothing_is_sent_without_a_topic(self):
         with mock.patch.dict(os.environ, {"NTFY_TOPIC": ""}), \
@@ -191,6 +278,25 @@ class TestAlertsAndPage(Case):
                 urllib.request.urlopen(base + path)
             self.assertEqual(caught.exception.code, 404)
             caught.exception.close()
+
+    def test_topic_is_random_private_and_kept(self):
+        path = self.space.settings
+        with mock.patch.dict(os.environ, clear=True):
+            first = ls.make_topic(path)
+            self.assertEqual(os.environ["NTFY_TOPIC"], first)
+        self.assertRegex(first, r"^submoa-[0-9a-f]{16}$")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        with mock.patch.dict(os.environ, clear=True):
+            ls.load_settings(path)
+            self.assertEqual(os.environ["NTFY_TOPIC"], first)
+        with mock.patch.dict(os.environ, {"NTFY_TOPIC": "mine"}):
+            ls.load_settings(path)
+            self.assertEqual(os.environ["NTFY_TOPIC"], "mine")
+
+    def test_version_has_a_changelog_entry(self):
+        self.assertRegex(ls.VERSION, r"^\d+\.\d+\.\d+$")
+        with open(os.path.join(lf.HERE, "CHANGELOG.md")) as handle:
+            self.assertIn(f"\n## {ls.VERSION}\n", handle.read())
 
     def test_one_bad_minute_does_not_end_the_day(self):
         ticks = []

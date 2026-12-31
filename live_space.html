@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SubMOA live space</title>
+<title>SubMOA</title>
 <link rel="icon" href="data:,">
 <style>
 :root {
@@ -65,7 +65,7 @@ footer { margin-top: 28px; color: var(--faint); max-width: 75ch; }
 </head>
 <body>
 <main>
-  <header><h1>SubMOA live space</h1><div class="status" id="status"></div></header>
+  <header><h1>SubMOA</h1><div class="status" id="status"></div></header>
   <div class="alert" id="alert" role="status"></div>
   <section class="panel" id="position" aria-label="Paper position"></section>
   <h2>Scores</h2>
@@ -142,7 +142,7 @@ function draw(state, live) {
     live.market_open ? `<span class="up">US market open</span>` : "<span>US market closed</span>",
     `<span>VIX ${num(live.vix && live.vix.value)}</span>`,
     `<span class="${stopped ? "down" : ""}">Updated ${when(live.updated_at, age > 43200)}</span>`].join("");
-  $("alert").textContent = stopped ? "No update for over two minutes. The live space may have stopped."
+  $("alert").textContent = stopped ? "No update for over two minutes. SubMOA may have stopped."
     : live.errors.length ? `Data problem: ${live.errors.join("; ")}`
       : state.data_quality && state.data_quality.status !== "ok" ? `Price bars are ${state.data_quality.status}` : "";
   document.querySelector("main").classList.add("ready");
@@ -159,7 +159,7 @@ function draw(state, live) {
     live.recent_positions.slice(0, 12).map((p) => [when(p.opened_at, true), contract(p.option_ticker), num(p.entry_ask), num(p.exit_bid),
       p.status === "open" ? "Open" : p.status === "unpriced" ? "No exit price" : `${EXIT[p.exit_reason]} ${when(p.closed_at)}`,
       p.pnl_usd == null ? "–" : usd(p.pnl_usd)]), "No paper trades yet.");
-  $("notes").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. ${live.paper.closed} closed, ${live.paper.unpriced} without an exit price. Running figures, not a verdict.`;
+  $("notes").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. ${live.paper.closed} closed, ${live.paper.unpriced} without an exit price. Running figures, not a verdict. SubMOA ${live.version}.`;
 }
 
 async function refresh() {
@@ -167,7 +167,7 @@ async function refresh() {
     const get = async (f) => { const r = await fetch(f, { cache: "no-store" }); if (!r.ok) throw new Error(f); return r.json(); };
     draw(await get("/sniper_state.json"), await get("/live_paper.json"));
   } catch (error) {
-    $("alert").textContent = "The live space is not answering. Start it with: python3 live_space.py run";
+    $("alert").textContent = "SubMOA is not answering. Start it with: submoa run";
   }
 }
 refresh();

@@ -426,7 +426,11 @@ def _pass(conn, rows, clock, quotes_from, vix_from):
 # --------------------------------------------------------------------------- #
 
 def check(clock, quotes_from=fetch_quotes):
-    """Same-day at-the-money pairs for each ETF. Records nothing."""
+    """Same-day at-the-money pairs for each ETF. Records nothing.
+
+    ETF bids and asks are empty overnight, so a closed market falls back
+    to the last trade to pick the strike.
+    """
     local = clock().astimezone(ET)
     day, minutes = local.date(), local.hour * 60 + local.minute
     close = session_close_minutes(day)
@@ -435,28 +439,34 @@ def check(clock, quotes_from=fetch_quotes):
         day += timedelta(days=1)
     while not _is_session_day(day):
         day += timedelta(days=1)
-    etfs, now, pairs = quotes_from([f"{s}.US" for s in SYMBOLS]), clock(), {}
-    for symbol in SYMBOLS:
-        quote = parse_quote(etfs.get(f"{symbol}.US"), now)
+
+    def price(raw, now):
+        quote = parse_quote(raw, now)
         if _usable(quote):
-            pairs[symbol] = contract_pair(symbol, "CALL", _mid(quote), day)
+            return _mid(quote)
+        return _number(raw.get("ltp")) if raw and not is_open else None
+    etfs, now = quotes_from([f"{s}.US" for s in SYMBOLS]), clock()
+    pairs = {s: contract_pair(s, "CALL", p, day) for s in SYMBOLS
+             if (p := price(etfs.get(f"{s}.US"), now))}
     quotes = quotes_from([t for s, p in pairs.items()
                           for t in (f"{s}.US", *p[:2])]) if pairs else {}
     now, out = clock(), []
-    for symbol, (call, put, strike) in pairs.items():
-        etf = parse_quote(quotes.get(f"{symbol}.US"), now)
-        own = parse_quote(quotes.get(call), now) or {}
-        spot = _mid(etf) if _usable(etf) else None
-        status, implied = option_check(
-            own or None, parse_quote(quotes.get(put), now), "CALL", strike,
-            spot, now, day) if spot else ("no_price", None)
-        out.append({"symbol": symbol, "etf": spot and round(spot, 3),
-                    "etf_age_s": etf and etf["age"], "contract": call,
-                    "bid": own.get("bid"), "ask": own.get("ask"),
-                    "option_age_s": own.get("age"),
-                    "etf_implied_by_options": implied and round(implied, 3),
-                    "status": status})
-    return {"market_open": is_open, "at": now.isoformat(), "quotes": out}
+    for symbol in SYMBOLS:
+        raw = quotes.get(f"{symbol}.US")
+        etf, spot = parse_quote(raw, now) or {}, price(raw, now)
+        row = {"symbol": symbol, "etf": spot, "status": "no_price",
+               "etf_quoted": _usable(etf), "etf_age_s": etf.get("age"),
+               "option_age_s": None}
+        if spot:
+            call, put, strike = pairs[symbol]
+            own = parse_quote(quotes.get(call), now)
+            status, implied = option_check(
+                own, parse_quote(quotes.get(put), now), "CALL", strike,
+                spot, now, day)
+            row.update(contract=call, status=status, implied=implied,
+                       option_age_s=own and own["age"])
+        out.append(row)
+    return {"market_open": is_open, "quotes": out}
 
 
 def report(ledger, db):

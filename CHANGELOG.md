@@ -1,0 +1,24 @@
+# Changelog
+
+The version is in `VERSION`. Raising it on `main` creates a GitHub
+release with the notes below.
+
+- **First number:** scoring, trade rules or a results series changed, so
+  results before and after must not be mixed.
+- **Second number:** something new, results still comparable.
+- **Third number:** a fix.
+
+Rule sets keep their own dated names (for example
+`live_paper_v1_2026-12-31`). Those say which rules produced a row; this
+number says which software was running.
+
+## 1.0.0
+
+First numbered version.
+
+- Live space for SPY, QQQ and IWM: its own scanner run, ledger, live
+  option quotes, one paper position and a local page.
+- `submoa` command: `run`, `check`, `alerts`, `report`, `once`.
+- Phone alerts through ntfy: paper trades, a check after each open, and
+  data failures lasting three minutes.
+- Tests run on every pull request.

@@ -8,17 +8,38 @@ main runtime. It does not read or write the main ledger, and nothing in
 the main scan pass imports it. The two ledgers are separate series and
 are never pooled or used to fill gaps in each other.
 
-    python3 live_space.py run      # then open http://127.0.0.1:8787
-    python3 live_space.py check    # are option quotes live right now?
-    python3 live_space.py report   # running figures
+    ./submoa run       # then open http://127.0.0.1:8787
+    ./submoa check     # test every data channel; records nothing
+    ./submoa alerts    # make or show the ntfy topic and send a test
+    ./submoa report    # running figures
 
-On a Mac, `caffeinate -i python3 live_space.py run` keeps it awake.
-Python 3.11+, no packages, no account and no key. For ntfy alerts set
-`NTFY_TOPIC` in the environment (`NTFY_URL` and `NTFY_TOKEN` optional).
+To type `submoa` from anywhere, link it into a folder on your PATH:
+`ln -s "$PWD/submoa" ~/.local/bin/submoa`. On a Mac, `caffeinate -i
+submoa run` stops idle sleep; closing the lid still stops it. Python
+3.11+, no packages, no broker account and no key.
 
 Everything it writes is in `live_data/`, which is not committed:
-`ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json`. The
-ledger starts at the first run. Nothing is backfilled.
+`ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json` and
+`settings.env`. The ledger starts at the first run. Nothing is
+backfilled.
+
+## Phone alerts
+
+1. Run `submoa alerts`. It makes a random topic, stores it in
+   `live_data/settings.env` and sends a test.
+2. Install the ntfy app
+   ([Android and iPhone](https://docs.ntfy.sh/subscribe/phone/)), add a
+   subscription and type the topic exactly.
+3. Run `submoa alerts` again. The test should reach the phone.
+
+ntfy.sh has no accounts by default, so
+[the topic works as a password](https://docs.ntfy.sh/publish/). Do not
+publish it. To change it, delete the line in `settings.env` and repeat.
+
+You get a message when a paper trade opens or closes, a channel check
+at 09:40 New York time, and one alert when data has failed for three
+minutes in a row, plus one when it is back. If the program or the
+computer stops, nothing is sent.
 
 ## What it does
 

@@ -384,6 +384,18 @@ class TestFeedAndReport(Case):
                          "+SPY.04JAN2027.C730")
         self.assertFalse(os.path.exists(self.db))
 
+    def test_check_without_overnight_bids_uses_the_last_trade(self):
+        for symbol in lp.SYMBOLS:
+            self.override[f"{symbol}.US"] = raw(
+                0, 0, self.now, ltp=self.spot[symbol])
+        self.now = at(20, 30)
+        row = lp.check(lambda: self.now, self.quotes)["quotes"][0]
+        self.assertEqual((row["etf"], row["etf_quoted"]), (730.0, False))
+        self.assertEqual(row["contract"], "+SPY.06JAN2027.C730")
+        self.now = at(11, 0)           # no such fallback in the session
+        row = lp.check(lambda: self.now, self.quotes)["quotes"][0]
+        self.assertEqual((row["etf"], row["status"]), (None, "no_price"))
+
 
 if __name__ == "__main__":
     unittest.main()
