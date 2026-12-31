@@ -100,11 +100,29 @@ worthless options, which are losses.
 - **Bars and VIX:** Yahoo Finance. On HTTP 429 bar requests stop for 15
   minutes.
 
-Checked on 2026-12-30 after the close: ETF quotes were 1-4 seconds old,
-and the closing SPY and QQQ option quotes agreed with the ETF price to
-about 0.04%. **Not yet checked: whether option quotes are live during
-the session.** If they are delayed, on-time signals are recorded as
-`no_live_option` and no position opens.
+**Checked in the session on 2026-12-31, 09:52 to 10:14 New York.** The
+export was recorded every 15 seconds, 88 times, beside other sources:
+
+| Compared with | Result |
+|---|---|
+| Cboe's own SPY and QQQ trades | Median gap USD 0.03 and 0.05 at the same second; 0.16 and 0.22 if shifted by 30 seconds, more beyond that |
+| The SPY and QQQ price implied by the options, against Cboe | Median gap USD 0.02 and 0.05 at the same second |
+| One-minute trades of nine same-day options (Yahoo, OPRA, read 15 minutes later) | 223 of 248 quotes within a cent of that minute's trades; 160 of 284 if shifted by one minute, 96 of 788 by fifteen |
+| Open interest of 19 SPY contracts (Mboum) | 18 identical; the other equals the day before |
+
+So the quotes are real and undelayed: option quotes were a median 3
+seconds old, at most 15. Of the 25 misses, 15 are one deep contract that
+trades rarely. This covers one morning. The feed leaves option volume, and
+implied volatility on the last day, at zero. Freedom24 promises neither
+speed nor availability for this export, so every quote is still tested as
+above. VIX from Yahoo is about 15 minutes old.
+
+**Own account, optional.** `submoa connect` adds the owner's Freedom24 key
+and compares both routes. An account gets
+[15-minute-old data unless it subscribes](https://freedom24.com/download/documents/1188/General_Terms_of_Business_01072026),
+so signing in can make quotes worse. SubMOA changes route only if the
+account's quotes are live, the owner agrees and the count has not begun.
+The key stays in the macOS Keychain and is used for one read-only request.
 
 ## Limits
 

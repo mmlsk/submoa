@@ -32,6 +32,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import freedom24
 import live_forward as lf
 import live_page
 import live_paper
@@ -60,6 +61,8 @@ COMMANDS = {
     "status": "is it running, and what is it doing",
     "check": "test every data channel; records nothing",
     "alerts": "make or show the ntfy topic and send a test",
+    "connect": "add your Freedom24 key and compare its quotes",
+    "disconnect": "remove that key from this Mac",
     "report": "running figures, not a verdict",
     "verdict": "the pass/fail rule, at its fixed looks only",
     "run": "run in this window until Ctrl+C",
@@ -133,6 +136,7 @@ class Space:
         self.lock = os.path.join(home, "space.lock")
         self.clock, self.bars_from = clock, bars_from
         self.quotes_from, self.vix_from = quotes_from, vix_from
+        self.broker = "Freedom24"      # or "your Freedom24" when signed in
         self.newest = {}               # symbol -> start of its last bar
         self.paused_until = None
         self.checked_on, self.port = None, PORT
@@ -479,8 +483,8 @@ def check(space, port=PORT):
     return [(name, *answer) for name, answer in (
         ("Price bars (Yahoo)", ask(lambda: _bars(space))[0]),
         ("VIX (Yahoo)", ask(lambda: _vix(space))[0]),
-        ("ETF quotes (Freedom24)", etf),
-        ("Option quotes (Freedom24)", option),
+        (f"ETF quotes ({space.broker})", etf),
+        (f"Option quotes ({space.broker})", option),
         ("Ledger", ask(lambda: _ledger(space))[0]),
         ("Alerts (ntfy)", ask(_alerts)[0]),
         ("Power (this Mac)", power),
@@ -648,7 +652,7 @@ def status(space, port):
 
 
 def usage():
-    lines = [f"  {name:9}{text}" for name, text in COMMANDS.items()]
+    lines = [f"  {name:12}{text}" for name, text in COMMANDS.items()]
     return "Commands:\n" + "\n".join(lines)
 
 
@@ -670,6 +674,11 @@ def main(argv=None):
     space = Space(os.path.abspath(args.home))
     space.port = args.port
     load_settings(space.settings)
+    if os.environ.get("QUOTES") == "account":
+        space.quotes_from = freedom24.quotes_from()
+        space.broker = "your Freedom24"
+    if args.command in ("connect", "disconnect"):
+        return freedom24.main(space, args.command)
     if args.command == "start":
         return start(space, args.port)
     if args.command == "stop":
@@ -681,7 +690,7 @@ def main(argv=None):
     if args.command == "check":
         rows = check(space, args.port)
         for name, state, detail in rows:
-            print(f"{state.upper():8} {name:26} {detail}")
+            print(f"{state.upper():8} {name:31} {detail}")
         return 1 if any(state == "problem" for _, state, _ in rows) else 0
     if args.command == "alerts":
         topic = os.environ.get("NTFY_TOPIC", "").strip() \

@@ -68,6 +68,7 @@ modify in place.
 | `scanner.py` | Core scoring (13 components), trade plans, outcome simulation. Canonical logic |
 | `live_forward.py` | Scan pass: fetch → quality → scan → record → resolve → export. Flock-serialised, idempotent |
 | `submoa` `live_space.py` `live_paper.py` | Separate SPY/QQQ/IWM runtime with its own ledger, live option quotes and one paper position. The main scan pass never imports it. Rules: `docs/live-space.md` |
+| `freedom24.py` | Optional signed quotes from the owner's Freedom24 account. Can send one read-only command; the key stays in the macOS Keychain |
 | `live_page.py` `web/` | The live space's page: display data, server, HTML, CSS and JavaScript. Draws stored figures, never scores or judges |
 | `live_rule.py` | `submoa verdict`: pre-registered pass/fail rule for the live space from 2027-01-04; read-only. Rule: `docs/live-space-rule.md` |
 | `break_retest.py` `gex_shadow.py` `retrace_fvg.py` `cluster_exposure.py` `pulse_participation.py` | Shadows E/F/G/H/J |
