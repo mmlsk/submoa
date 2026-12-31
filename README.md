@@ -33,6 +33,7 @@ git clone https://github.com/mmlsk/submoa.git && cd submoa
 | `submoa status` | Is it running, and what is it doing |
 | `submoa check` | Test every data channel, recording nothing |
 | `submoa alerts` | Show the phone-alert topic and send a test |
+| `submoa connect` `disconnect` | Optional: add or remove your own Freedom24 key (Mac only) |
 | `submoa report` | Running figures |
 | `submoa verdict` | The pass or fail rule, at its fixed looks only |
 

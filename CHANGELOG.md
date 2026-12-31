@@ -12,6 +12,16 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 1.3.0
+
+- `submoa connect` adds the owner's Freedom24 key and shows the account's
+  quotes beside the public feed. The secret key goes into the macOS
+  Keychain, and the only request SubMOA can send with it reads quotes.
+- SubMOA stays on the public feed unless the account's quotes are live,
+  the owner agrees, and the count has not begun (2027-01-04).
+- `submoa disconnect` removes the key.
+- Scoring, recording, paper trades and the rule are unchanged.
+
 ## 1.2.0
 
 - New page: price bars with VWAP and key levels, the score through the
