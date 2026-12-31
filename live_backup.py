@@ -5,7 +5,12 @@ folder that leaves this computer, such as iCloud Drive: a copy on the
 same disk does not survive the disk. A copy is taken with SQLite's own
 backup, so it is whole even while SubMOA writes, and it is read back
 before it counts. Settings are not copied: they hold the ntfy topic.
+
+On a Google Cloud machine BACKUP_BUCKET also sends each copy to Cloud
+Storage. The machine needs permission to add files there and nothing more,
+so a fault on it cannot delete or change an earlier copy.
 """
+import base64
 import hashlib
 import json
 import os
@@ -13,11 +18,19 @@ import re
 import shutil
 import sqlite3
 import urllib.parse
+import urllib.request
 from datetime import datetime
 
 FILES = ("ledger.db", "paper.db")
 KEEP = 30                       # newest copies, plus the first of a month
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
+TOKEN = ("http://metadata.google.internal/computeMetadata/v1/instance/"
+         "service-accounts/default/token")
+UPLOAD = "https://storage.googleapis.com/upload/storage/v1/b/{}/o?{}"
+
+
+def bucket():
+    return os.environ.get("BACKUP_BUCKET", "").strip()
 
 
 def folder(home):
@@ -79,7 +92,30 @@ def save(home, now, version):
     shutil.rmtree(done, ignore_errors=True)
     os.replace(part, done)
     prune(root)
+    if bucket():
+        send(done, now)
     return done
+
+
+def send(path, now):
+    """Add a finished copy to the bucket, its manifest last."""
+    ask = urllib.request.Request(TOKEN, headers={"Metadata-Flavor": "Google"})
+    with urllib.request.urlopen(ask, timeout=10) as response:
+        token = json.load(response)["access_token"]
+    for name in (*FILES, "manifest.json"):
+        with open(os.path.join(path, name), "rb") as handle:
+            data = handle.read()
+        query = urllib.parse.urlencode({
+            "uploadType": "media", "ifGenerationMatch": 0,   # never replace
+            "name": f"{now:%Y-%m-%dT%H%M%S}/{name}"})
+        put = urllib.request.Request(
+            UPLOAD.format(urllib.parse.quote(bucket(), safe=""), query), data,
+            {"Authorization": f"Bearer {token}",
+             "Content-Type": "application/octet-stream"})
+        with urllib.request.urlopen(put, timeout=60) as response:
+            stored = json.load(response)["md5Hash"]
+        if base64.b64decode(stored) != hashlib.md5(data).digest():
+            raise ValueError(f"{name} arrived damaged in {bucket()}")
 
 
 def verify(path):

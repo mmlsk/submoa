@@ -1,4 +1,6 @@
+import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -8,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 from unittest import mock
@@ -459,6 +462,47 @@ class TestBackup(Case):
             handle.write(b"x" * 64)
         with self.assertRaises(ValueError):
             live_backup.verify(path)
+
+    def bucket(self, spoil=""):
+        """A stand-in for the token service and Cloud Storage."""
+        sent = []
+
+        def answer(request, timeout):
+            if request.full_url == live_backup.TOKEN:
+                self.assertEqual(request.headers["Metadata-flavor"], "Google")
+                return io.BytesIO(b'{"access_token": "t"}')
+            url = urllib.parse.urlsplit(request.full_url)
+            asked = dict(urllib.parse.parse_qsl(url.query))
+            self.assertEqual((url.path.split("/")[5],
+                              asked["ifGenerationMatch"],
+                              request.headers["Authorization"]),
+                             ("copies-1", "0", "Bearer t"))
+            sent.append(asked["name"])
+            data = b"" if spoil and spoil in asked["name"] else request.data
+            return io.BytesIO(json.dumps({"md5Hash": base64.b64encode(
+                hashlib.md5(data).digest()).decode()}).encode())
+
+        for patch in (mock.patch.dict(os.environ,
+                                      {"BACKUP_BUCKET": "copies-1"}),
+                      mock.patch("urllib.request.urlopen", answer)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return sent
+
+    def test_a_bucket_gets_every_copy_with_its_manifest_last(self):
+        sent = self.bucket()
+        self.assertTrue(self.space.back_up(at(16, 22)))
+        self.assertEqual(sent, [f"2027-01-05T162220/{name}" for name in
+                                ("ledger.db", "paper.db", "manifest.json")])
+        self.assertIn("also in Google Cloud Storage", ls._copy(self.space)[1])
+
+    def test_a_copy_damaged_on_the_way_is_a_failed_backup(self):
+        sent = self.bucket(spoil="paper.db")
+        with mock.patch.object(ls, "tell") as told:
+            self.assertFalse(self.space.back_up(at(16, 22)))
+        self.assertIn("arrived damaged", told.call_args.args[1])
+        self.assertNotIn("2027-01-05T162220/manifest.json", sent)
+        self.assertEqual(live_backup.days(self.copies), ["2027-01-05"])
 
     def test_a_failure_is_told_once_and_tried_again(self):
         with mock.patch.object(live_backup, "save",
