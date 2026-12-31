@@ -7,3 +7,4 @@ last_scan.json
 ledger.csv
 __pycache__/
 *.pyc
+live_data/

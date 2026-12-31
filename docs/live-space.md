@@ -1,0 +1,113 @@
+# Live space
+
+SPY, QQQ and IWM on their own: a scanner run, a ledger, live option
+quotes and one paper position, in one folder, started with one command.
+
+**Decision (owner, 2026-12-31):** the live space is separate from the
+main runtime. It does not read or write the main ledger, and nothing in
+the main scan pass imports it. The two ledgers are separate series and
+are never pooled or used to fill gaps in each other.
+
+    ./submoa run       # then open http://127.0.0.1:8787
+    ./submoa check     # test every data channel; records nothing
+    ./submoa alerts    # make or show the ntfy topic and send a test
+    ./submoa report    # running figures
+
+To type `submoa` from anywhere, link it into a folder on your PATH:
+`ln -s "$PWD/submoa" ~/.local/bin/submoa`. On a Mac, `caffeinate -i
+submoa run` stops idle sleep; closing the lid still stops it. Python
+3.11+, no packages, no broker account and no key.
+
+Everything it writes is in `live_data/`, which is not committed:
+`ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json` and
+`settings.env`. The ledger starts at the first run. Nothing is
+backfilled.
+
+## Phone alerts
+
+1. Run `submoa alerts`. It makes a random topic, stores it in
+   `live_data/settings.env` and sends a test.
+2. Install the ntfy app
+   ([Android and iPhone](https://docs.ntfy.sh/subscribe/phone/)), add a
+   subscription and type the topic exactly.
+3. Run `submoa alerts` again. The test should reach the phone.
+
+ntfy.sh has no accounts by default, so
+[the topic works as a password](https://docs.ntfy.sh/publish/). Do not
+publish it. To change it, delete the line in `settings.env` and repeat.
+
+You get a message when a paper trade opens or closes, a channel check
+at 09:40 New York time, and one alert when data has failed for three
+minutes in a row, plus one when it is back. If the program or the
+computer stops, nothing is sent.
+
+## What it does
+
+20 seconds after each minute, from 09:35 to 20 minutes after the close:
+
+1. If a new 5-minute bar is due, fetch it for the three ETFs and scan
+   with `scanner.py` exactly as it is. A bar that has not arrived is
+   retried the next minute. Pre-open GEX and Yahoo premium snapshots are
+   not taken here, so shadow F and premium R stay unknown.
+2. Record VIX.
+3. Follow the open paper position, then label new signals.
+
+## Rules: `live_paper_v1_2026-12-31`
+
+Changing any of these needs a new version string.
+
+**Timing.** Each signal gets one label when first seen, from facts known
+at that moment. Only `on_time` signals enter the statistics. The others
+stay in the ledger.
+
+| Label | Meaning |
+|---|---|
+| `on_time` | Seen within 5 minutes of the bar's close, with the ETF price between stop and target |
+| `target_hit`, `stop_hit` | The price or the ledger was already there |
+| `late` | Seen more than 5 minutes after the bar's close |
+| `no_price` | No ETF price under a minute old |
+
+**Option quote.** The same-day contract at the whole-dollar strike
+nearest the signal's entry. It is `live` only if both the call and put
+quotes are under 60 seconds old and the ETF price they imply is within
+0.05% of the ETF price, plus half of each spread. The second condition
+is there to catch a delayed feed that carries current time stamps.
+
+**One position.** SPY and QQQ share one slot; on the same bar SPY goes
+first. IWM is recorded, not traded. Signals that arrive while a position
+is open are skipped, not queued.
+
+**Prices.** Buy at the ask, sell at the bid, USD 0.65 per contract and
+side. Exit when the ETF reaches the first target or the stop, when the
+ledger shows it was touched between two checks, or 10 minutes before the
+close. If no exit price can be found the same day, the trade is
+`unpriced`: reported, never counted as zero. An exit accepts an old
+quote and stores its age, because refusing one would mostly drop
+worthless options, which are losses.
+
+## Data
+
+- **Option and ETF quotes:** Freedom24's
+  [public quote export](https://freedom24.com/tradernet-api/quotes-get).
+  On HTTP 403 or 429 the space stops asking for 15 minutes.
+- **Bars and VIX:** Yahoo Finance. On HTTP 429 bar requests stop for 15
+  minutes.
+
+Checked on 2026-12-30 after the close: ETF quotes were 1-4 seconds old,
+and the closing SPY and QQQ option quotes agreed with the ETF price to
+about 0.04%. **Not yet checked: whether option quotes are live during
+the session.** If they are delayed, on-time signals are recorded as
+`no_live_option` and no position opens.
+
+## Limits
+
+- Paper trades. A real order may fill worse, and Freedom24
+  [does not accept stop orders on options](https://freedom24.com/tradernet-api/orders-send).
+- A price that touches the target or stop and returns between two checks
+  is seen only when its 5-minute bar completes.
+- If the target was touched and left again between the bar's close and
+  the first check (normally 20 seconds), the signal still counts as on
+  time.
+- The space runs only while its computer is awake and online.
+- Its figures are not a verdict. The pre-registered test keeps its own
+  rules and its own ledger.
