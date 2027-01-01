@@ -34,6 +34,7 @@ from zoneinfo import ZoneInfo
 
 import freedom24
 import live_backup
+import live_charts
 import live_forward as lf
 import live_modules
 import live_page
@@ -173,6 +174,7 @@ class Space:
         self.checked_on, self.port = None, PORT
         self.battery_told_on = None
         self.charts, self.rule = {}, None     # for the page only
+        self.chart_basis = {}
         self.channels = None                  # last channel check
         self.alarm, self.alarm_refused = None, False  # held by ntfy
         self.copied, self.copy_error = None, None     # newest copy
@@ -225,15 +227,16 @@ class Space:
                         run_at)
                     if len(bars) < MIN_BARS:
                         raise ValueError(f"only {len(bars)} bars")
-                    entries = []
-                    signals = scan(bars, Config(), state_out=entries)
+                    entries, geometry = [], {}
+                    signals = scan(bars, Config(), state_out=entries,
+                                   chart_out=geometry)
                     new += lf.record_signals(conn, symbol, signals,
                                              "forward", start, bars,
                                              premarket)
                     closed += lf.resolve_open(conn, symbol, bars)
                     lf.write_state_snapshot(conn, symbol, entries, bars)
                     self.newest[symbol] = bars[-1].ts
-                    self.draw(symbol, bars, entries)
+                    self.draw(symbol, bars, entries, geometry)
                     seen[symbol] = bars
                 except Exception as exc:  # logged, never a made-up bar
                     conn.rollback()
@@ -248,15 +251,19 @@ class Space:
             lf.export_state_json(conn, self.state)
         finally:
             conn.close()
-        self.apart(seen)
+        frames = self.apart(seen)
+        if seen:
+            self.publish_charts(seen, frames)
         return {"new": new, "closed": closed, "errors": errors}
 
-    def draw(self, symbol, bars, entries):
+    def draw(self, symbol, bars, entries, geometry):
         """Chart data. A fault here must never cost a signal."""
         try:
-            self.charts[symbol] = live_page.chart(bars, entries)
-            write_json(self.chart, self.charts)
+            self.charts[symbol] = live_page.chart(bars, entries, geometry)
+            self.chart_basis[symbol] = {5: live_charts.basis(bars)}
         except Exception as exc:
+            self.charts.pop(symbol, None)
+            self.chart_basis.pop(symbol, None)
             print(f"chart {symbol}: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
 
@@ -264,11 +271,12 @@ class Space:
         """Each module's own entries, after the scan is recorded and the
         ledger is closed. A fault here never costs a signal."""
         if not seen:
-            return
+            return {}
+        frames = {}
         try:
             told, self.minutes_paused = live_modules.run(
                 self.modules, seen, self.clock(), VERSION,
-                self.minute_bars_from, self.minutes_paused)
+                self.minute_bars_from, self.minutes_paused, frames_out=frames)
             for symbol, one in told.items():
                 for frame, error in one["errors"].items():
                     print(f"modules {symbol} {frame}: {error}",
@@ -278,6 +286,41 @@ class Space:
         except Exception as exc:
             print(f"modules: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
+        return frames
+
+    def publish_charts(self, seen, frames):
+        """Export only after recording. Never mix frames from different
+        sessions, and don't lose the 5-minute chart to a missing study."""
+        for symbol in seen:
+            view = self.charts.get(symbol)
+            if not view or view["date"] != seen[symbol][-1].ts.date().isoformat():
+                continue
+            view["frames"] = {}
+            for length, payload in frames.get(symbol, {}).items():
+                try:
+                    bars, study = payload
+                    if not bars or bars[-1].ts.date().isoformat() != view["date"]:
+                        continue
+                    view["frames"][str(length)] = live_charts.frame(
+                        bars, length, **study)
+                    self.chart_basis[symbol] = {**self.chart_basis[symbol],
+                                                length: live_charts.basis(bars)}
+                except Exception as exc:
+                    print(f"chart {symbol} {length}: {type(exc).__name__}",
+                          file=sys.stderr, flush=True)
+            for key, read, path, scope in (
+                    ("signals", live_charts.signals, self.ledger, view["date"]),
+                    ("setups", live_charts.setups, self.modules, view)):
+                try:
+                    view[key] = read(path, symbol, scope)
+                except Exception as exc:
+                    view[key] = None
+                    print(f"chart {symbol} {key}: {type(exc).__name__}",
+                          file=sys.stderr, flush=True)
+        try:
+            write_json(self.chart, self.charts)
+        except Exception as exc:
+            print(f"chart export: {type(exc).__name__}", file=sys.stderr, flush=True)
 
     def page_data(self, now, scanned):
         """Extra figures for the page, or none of them if one fails."""

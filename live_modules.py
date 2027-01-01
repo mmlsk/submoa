@@ -58,7 +58,7 @@ def wanted():
 
 
 def run(path, seen, now, software, minute_bars_from=minute_bars,
-        paused_until=None):
+        paused_until=None, *, frames_out=None):
     """One module pass for every ETF of this scan: {symbol: 5-minute bars}.
 
     Returns ({symbol: what run_pass told}, when 1-minute bars may be
@@ -67,6 +67,7 @@ def run(path, seen, now, software, minute_bars_from=minute_bars,
     told = {}
     for symbol, five in seen.items():
         frames = {5: five, 15: context.wider(five, 15)}
+        studies = {} if frames_out is not None else None
         fault = None
         if minute_bars_from and wanted() and not (
                 paused_until and now < paused_until):
@@ -79,10 +80,14 @@ def run(path, seen, now, software, minute_bars_from=minute_bars,
         try:
             told[symbol] = module_ledger.run_pass(
                 path, symbol, frames, now, software,
-                [bars for other, bars in seen.items() if other != symbol])
+                [bars for other, bars in seen.items() if other != symbol],
+                studies_out=studies)
         except Exception as exc:
             told[symbol] = {"new": 0, "closed": 0, "errors": {
                 "all": f"{type(exc).__name__}: {exc}"}}
         if fault:
             told[symbol]["errors"][1] = fault
+        if frames_out is not None:
+            frames_out[symbol] = {k: (bars, studies.get(k, {}))
+                                  for k, bars in frames.items() if k != 5}
     return told, paused_until

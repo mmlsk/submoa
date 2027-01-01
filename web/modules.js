@@ -23,7 +23,7 @@
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const signed = (v, d) => { const size = Math.abs(v).toFixed(d); return `${Number(size) === 0 ? "" : v < 0 ? "−" : "+"}${size}`; };
   const percent = (v) => (v == null ? "–" : `${(100 * v).toFixed(1)}%`);
-  let told = null, received = "", minutes = 5;
+  let told = null, minutes = 5;
 
   const figure = (row, [key, , shortLabel, unit, digits]) => {
     if (row[key] == null) {
@@ -37,7 +37,7 @@
       t == null ? "" : `t ${signed(t, 1)}`
     }</small></span>`;
   };
-  const line = (label, row) => `<div class="row" role="row"><span role="rowheader">${esc(label)}</span><span class="num stat-entries">${
+  const line = (label, row) => `<div class="row" role="row"><span role="rowheader">${NAMES[row.name] ? `<button class="plot-link" data-module="${esc(row.name)}" title="Show this setup on the chart">${esc(label)}</button>` : esc(label)}</span><span class="num stat-entries">${
     row.entries}</span><span class="num stat-wins" data-entries="${row.entries}">${
     percent(row.win_rate)}</span><span class="num wide">${percent(row.cautious_win_rate)}</span>${
     MEASURES.map((m) => figure(row, m)).join("")}</div>`;
@@ -91,12 +91,9 @@
 
   async function refresh() {
     try {
-      const answer = await fetch("/modules.json", { cache: "no-store" });
-      if (!answer.ok) return;
-      const body = await answer.text();
-      if (body === received) return;
-      received = body;
-      told = JSON.parse(body);
+      const body = await snapshot("/modules.json", true);
+      if (!body || body === told) return;
+      told = body;
       draw();
     } catch (error) { /* the page's own alert already says the program is not answering */ }
   }
@@ -121,6 +118,10 @@
     if (to == null) return;
     event.preventDefault();
     selectFrame(to);
+  });
+  $("modules-table").addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-module]");
+    if (button && data) window.chartDesk?.module(button.dataset.module, minutes);
   });
   refresh();
   setInterval(refresh, 30000);

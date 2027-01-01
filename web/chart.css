@@ -1,0 +1,260 @@
+/* The session chart keeps the scanner's ink, scales and tabular digits. */
+#view {
+  position: relative;
+  margin-top: 12px;
+  border-top: 1px solid var(--control);
+  font-size: 13px;
+  container: desk / inline-size;
+  scroll-margin-block: 12px;
+}
+#view [hidden] { display: none; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.desk-tools, .tools-row, .strategy-choice, .desk-menu summary, #bracket, #setup,
+.desk-foot, #chart-header, #quote-line, .pine-actions, .desk-heading {
+  display: flex;
+  align-items: center;
+}
+.desk-tools {
+  position: relative;
+  gap: 8px;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--control);
+}
+.tools-row { flex: none; }
+.tools-end { margin-left: auto; gap: 2px; }
+.desk-tools button, .desk-menu summary, .strategy-choice, #bracket button.square {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 34px;
+  min-width: 34px;
+  gap: 6px;
+  padding: 0 8px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: var(--radius-mark);
+  transition: background-color 130ms var(--ease), color 130ms var(--ease);
+}
+.desk-tools svg, #bracket button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.desk-menu summary { list-style: none; }
+.desk-menu:not([open]) > .desk-popup { display: none; }
+.desk-menu summary::-webkit-details-marker { display: none; }
+.desk-tools .square { padding: 0; }
+#view button:disabled { color: #676962; cursor: default; }
+#view .desk-tools button:enabled:hover, .desk-tools summary:hover, .strategy-choice:hover,
+#bracket button:enabled:hover, .desk-menu[open] summary, #layers label:hover {
+  color: var(--text);
+  background: var(--raised);
+}
+.desk-tools button[aria-pressed="true"] { color: var(--text); }
+#chart-frames button[aria-pressed="true"]::after, #risk-toggle[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: -6px;
+  height: 1px;
+  background: currentColor;
+}
+#view select {
+  font: inherit;
+  font-weight: 500;
+  border: 0;
+  border-radius: 3px;
+  min-height: 34px;
+  min-width: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+#view option, #view optgroup { background: var(--raised); }
+.strategy-choice { min-width: 0; flex: 0 1 210px; }
+.strategy-choice select { width: 100%; }
+.desk-popup {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 2px);
+  left: 96px;
+  width: min(352px, 100%);
+  padding: 16px;
+  border-radius: var(--radius-control);
+  background: #262722;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 42%);
+  color: var(--text);
+  max-height: min(65dvh, 540px);
+  overflow: auto;
+  animation: appear 145ms var(--ease);
+}
+.desk-heading, .panel-choice { justify-content: space-between; gap: 8px; }
+.desk-heading b, .desk-popup > b, #bar-detail > b { font-size: 14px; font-weight: 600; }
+.desk-popup .desk-heading button { min-height: 28px; text-decoration: underline; text-underline-offset: 4px; }
+.desk-popup p { margin: 9px 0 0; color: var(--muted); max-width: 44ch; }
+#layers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 6px; margin-block: 8px; }
+#layers label { display: flex; gap: 8px; align-items: center; min-height: 34px; cursor: pointer; }
+#layers input { width: 15px; height: 15px; flex: none; accent-color: var(--text); margin: 0; }
+#layers label:hover { text-decoration: underline; text-underline-offset: 3px; }
+.panel-choice { border-top: 1px solid var(--control); padding-top: 12px; display: flex; align-items: center; }
+#view .panel-choice select, #quick-study {
+  padding: 0 6px;
+  border: 1px solid var(--control);
+  max-width: 65%;
+}
+#pine .desk-popup { right: 0; left: auto; }
+#pine a { display: inline-block; color: var(--text); text-underline-offset: 4px; font-weight: 500; }
+#pine a:hover { text-decoration-thickness: 2px; }
+#pine .pine-actions { gap: 12px; margin: 14px 0; }
+#pine #copy-pine { background: var(--text); color: var(--ground); padding-inline: 12px; }
+#pine #copy-pine:hover { background: var(--bar-up); }
+#pine-result:not(:empty) { display: block; color: var(--muted); margin: 8px 0 12px; }
+#pine-text { width: 100%; min-height: 84px; background: var(--surface); color: var(--text); }
+#chart-header, #quote-line, .readout > div, #setup {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+}
+#chart-header { margin-top: 10px; }
+#chart-header b { color: var(--text); font-size: 16px; font-weight: 600; }
+#chart-header span:last-child { margin-left: auto; }
+#quote-line { padding-top: 4px; }
+#quote-line b { color: var(--text); font-weight: 600; }
+#bracket { gap: 10px; min-height: 36px; margin: 4px 0; }
+#bracket .tools-row { margin-left: -6px; }
+#bracket button.square { min-width: 28px; min-height: 30px; padding: 0 6px; }
+#setup { gap: 2px 12px; }
+#setup b { font-weight: 600; }
+#setup > b:not(.signal), #setup span:not(.up,.down) b { color: var(--text); }
+#setup .plot-link { text-decoration: underline; }
+#readout {
+  display: block;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  line-height: 1.55;
+  min-height: 42px;
+}
+#readout > div { display: flex; align-items: baseline; gap: 0 14px; }
+#readout b { font-size: inherit; font-weight: 500; }
+#readout .series-key::before {
+  content: "";
+  display: inline-block;
+  vertical-align: 4px;
+  width: 13px;
+  margin-right: 5px;
+  border-top: 2px solid var(--series);
+}
+#readout .series-key.dashed::before { border-top: 1px dashed var(--series); }
+#price {
+  touch-action: pan-y pinch-zoom;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#price:active { cursor: grabbing; }
+#price .event-mark { cursor: pointer; }
+#price .event-mark:hover { stroke-width: 2px; }
+#price .grid { stroke: #2d2e29; stroke-width: .75; }
+#price .axis-tag { font-weight: 600; }
+#price .empty { min-height: 265px; display: flex; align-items: center; padding: 24px 0; }
+.desk-foot { margin-top: 10px; gap: 8px 20px; color: var(--faint); font-size: 12px; }
+#view #quick-study { color: var(--muted); font-size: 13px; padding-left: 0; max-width: 200px; }
+#follow, .plot-link { color: var(--text); text-decoration-color: var(--faint); text-underline-offset: 4px; }
+#follow { margin-left: auto; font-size: 13px; font-weight: 500; text-decoration: underline; min-height: 34px; }
+.plot-link:hover, .plot-link:focus-visible, .desk-foot select:hover { text-decoration: underline; }
+.pair .plot-link { text-align: center; color: var(--muted); min-height: 24px; white-space: nowrap; }
+.pair .plot-link[aria-pressed="true"] { color: var(--text); text-decoration: underline; }
+.pair { max-height: 39px; }
+main:has(#bar-detail:not([hidden])) .conditions { align-self: start; }
+.pair:has(.plot-link:hover) { background: var(--hover); }
+.pair .plot-link:hover { color: var(--text); }
+.gauge .plot-link, .plan .plot-link, .modules .plot-link { color: inherit; }
+#bar-detail { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--control); }
+#bar-detail .desk-heading button { text-decoration: underline; }
+#bar-detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 8px 14px;
+  margin: 8px 0 16px;
+}
+#bar-detail dt { color: var(--faint); }
+#bar-detail dd { margin: 0; font-weight: 500; }
+.chart-open { overflow: hidden; }
+#view.expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: var(--surface);
+  margin: 0;
+  padding: 8px clamp(14px, 3vw, 52px) 28px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+}
+#view.expanded .desk-tools { position: sticky; top: -8px; z-index: 4; background: var(--surface); }
+#view.expanded #expand svg { transform: rotate(45deg); }
+@container desk (max-width: 716px) {
+  .desk-tools { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px 8px; }
+  .strategy-choice { grid-row: 2; grid-column: 1 / 3; padding: 0; }
+  #risk-toggle { grid-row: 2; grid-column: 3; justify-self: start; }
+  #chart-frames button[aria-pressed="true"]::after { bottom: 0; }
+  .desk-popup { left: 0; }
+  #view #quick-study { max-width: min(49%, 176px); }
+  #readout > div { gap: 1px 10px; }
+  #chart-header { gap: 2px 9px; }
+  #chart-header b { font-size: 15px; }
+  #bracket { align-items: flex-start; gap: 5px; margin-block: 7px; }
+  #setup { gap: 3px 9px; align-self: center; }
+  #price .axis-tag { font-size: 11px; }
+  .desk-foot { gap: 4px 12px; flex-wrap: wrap; }
+  #chart-hint { flex-basis: 100%; order: 3; }
+  #view select, #view summary, .desk-tools button { min-height: 38px; }
+}
+@media (max-width: 720px) {
+  main:has(.state:not(.held)) .day { order: -1; }
+  .ruler { grid-template-rows: 20px 16px; padding-block: 6px; row-gap: 2px; }
+  .ruler .track { height: 16px; }
+  .ruler .fill { inset: 4px auto 4px 0; }
+  .rulers { gap: 2px; }
+  #view { margin-top: 8px; }
+}
+@container desk (max-width: 452px) {
+  .desk-tools { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 4px; }
+  #chart-frames { grid-column: 1; }
+  .desk-tools button, .desk-menu summary { min-width: 32px; padding-inline: 5px; }
+  .desk-tools .square { min-width: 30px; }
+  #indicators { grid-column: 2; }
+  .tools-end { display: contents; }
+  .strategy-choice { max-width: none; grid-column: 1 / 3; grid-row: 2; }
+  #risk-toggle { grid-column: 3; grid-row: 2; justify-self: end; }
+  #pine { grid-column: 3; grid-row: 1; justify-self: end; }
+  #zoom-out, #zoom-in, #fit, #expand { grid-row: 3; grid-column: 1 / 4; justify-self: start; }
+  #zoom-in { margin-left: 40px; }
+  #fit { margin-left: 80px; }
+  #expand { justify-self: end; }
+  #risk-toggle[aria-pressed="true"]::after { bottom: 0; }
+  #chart-header span:nth-child(2) { flex-basis: 100%; order: 3; }
+  #readout > div { font-size: 12px; gap: 1px 9px; }
+  #readout > div:first-child span:last-child { display: none; }
+  #bracket button.square { min-width: 30px; min-height: 34px; }
+  #setup { line-height: 1.4; }
+  #layers { font-size: 12px; }
+  #layers label { min-height: 38px; }
+  .desk-popup { padding: 12px; }
+}

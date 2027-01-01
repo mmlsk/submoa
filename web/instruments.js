@@ -215,7 +215,7 @@ function chips(width, row) {
 
 function drawGauges(state) {
   const cells = gauges(state);
-  $("gauges").innerHTML = cells.map((cell) => `<div class="gauge"><div class="gauge-head"><h3>${esc(cell.name)}</h3><b data-live="g-${cell.key}">${esc(cell.value)}</b></div><div class="chart" id="g-${cell.key}" role="img"></div><p>${esc(cell.note)}</p></div>`).join("");
+  $("gauges").innerHTML = cells.map((cell) => `<div class="gauge"><div class="gauge-head"><h3><button class="plot-link" data-key="gauge-${cell.key}" data-study="${cell.key}" aria-label="Show ${esc(cell.name)} on chart">${esc(cell.name)}</button></h3><b data-live="g-${cell.key}">${esc(cell.value)}</b></div><div class="chart" id="g-${cell.key}" role="img"></div><p>${esc(cell.note)}</p></div>`).join("");
   for (const cell of cells) put(`g-${cell.key}`, 42, `${cell.name}: ${cell.value}`, cell.draw);
 }
 

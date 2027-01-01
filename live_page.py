@@ -5,21 +5,21 @@ never scores, records or judges anything itself, so changing the page
 cannot change a result.
 """
 import functools
+import gzip
 import http.server
+import json
 import os
 import threading
 from datetime import datetime, timedelta
 
+import live_charts
 import live_forward as lf
 import live_paper
 import live_rule
 import module_ledger
-from scanner import vwap_series
 
 WEB = os.path.join(lf.HERE, "web")
 OPEN = 9 * 60 + 30              # ET, minutes after midnight
-SCORES = ("call_score", "put_score")
-LEVELS = ("orb_high", "orb_low", "pdh", "pdl")
 
 
 def _minutes(at):
@@ -31,30 +31,13 @@ def _at(day, minutes):
                     minutes % 60, tzinfo=lf.ET)
 
 
-def chart(bars, entries):
+def chart(bars, entries, geometry=None):
     """The newest session of one ETF: bars, VWAP and the scanner's scores.
 
     entries: what scan() reported per bar. A bar it did not score keeps
     the reason instead, so a gap is never drawn as a low score.
     """
-    day = bars[-1].ts.date()
-    scored = {e["ts"]: e for e in entries}
-    vwap = vwap_series(bars)[0]
-    rows, levels = [], {}
-    for bar, mean in zip(bars, vwap):
-        if bar.ts.date() != day:
-            continue
-        entry = scored.get(bar.ts.isoformat(), {})
-        levels = entry.get("levels") or levels
-        rows.append([_minutes(bar.ts), *(round(v, 4) for v in (
-            bar.open, bar.high, bar.low, bar.close, mean)),
-            *(entry.get(k) for k in SCORES), entry.get("gate")])
-    before = [b.close for b in bars if b.ts.date() < day]
-    return {"date": day.isoformat(), "opens_at": _at(day, OPEN).isoformat(),
-            "slots": (lf.session_close_minutes(day) - OPEN)
-            // lf.BAR_MINUTES,
-            "previous_close": before[-1] if before else None,
-            "levels": {k: levels.get(k) for k in LEVELS}, "bars": rows}
+    return live_charts.frame(bars, lf.BAR_MINUTES, entries, geometry)
 
 
 def market(now):
@@ -177,23 +160,51 @@ def modules(path, now):
 class Pages(http.server.BaseHTTPRequestHandler):
     """A fixed list of files, nothing else."""
 
-    def __init__(self, *args, files, **kwargs):
-        self.files = files
+    def __init__(self, *args, files, tape, **kwargs):
+        self.files, self.tape = files, tape
         super().__init__(*args, **kwargs)
 
     def do_GET(self):
-        path, kind = self.files.get(self.path.split("?")[0], (None, None))
+        name = self.path.split("?")[0]
+        if name == "/quotes.json":
+            body = json.dumps(self.tape.read(), allow_nan=False).encode()
+            return self.respond(200, "application/json", body)
+        path, kind = self.files.get(name, (None, None))
+        tag = None
         try:
             with open(path or os.devnull, "rb") as handle:
+                if path and name.endswith(".json"):
+                    # Atomic replacement means the opened inode always
+                    # describes the bytes sent, even mid-scan.
+                    stat = os.fstat(handle.fileno())
+                    tag = f'W/"{stat.st_ino}-{stat.st_mtime_ns}-{stat.st_size}"'
+                    if self.headers.get("If-None-Match") == tag:
+                        self.send_response(304)
+                        self.send_header("ETag", tag)
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        return
                 body = handle.read()
         except FileNotFoundError:
             path = None
-        self.send_response(200 if path else 404)
-        self.send_header("Content-Type", kind or "text/plain")
-        self.send_header("Content-Length", str(len(body) if path else 0))
+        self.respond(200 if path else 404, kind or "text/plain",
+                     body if path else b"", tag)
+
+    def respond(self, status, kind, body, tag=None):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if tag:
+            self.send_header("ETag", tag)
+            self.send_header("Vary", "Accept-Encoding")
+            encodings = self.headers.get("Accept-Encoding", "").split(",")
+            if len(body) > 4096 and "gzip" in (v.strip() for v in encodings):
+                body = gzip.compress(body, compresslevel=2)
+                self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        if path:
+        if body:
             self.wfile.write(body)
 
     def log_message(self, *args):
@@ -204,6 +215,9 @@ def files(space):
     web = {name: (os.path.join(WEB, name.lstrip("/")), kind)
            for name, kind in (
                ("/app.js", "text/javascript; charset=utf-8"),
+               ("/chart.js", "text/javascript; charset=utf-8"),
+               ("/chart-plot.js", "text/javascript; charset=utf-8"),
+               ("/chart.css", "text/css; charset=utf-8"),
                ("/style.css", "text/css; charset=utf-8"),
                ("/instruments.js", "text/javascript; charset=utf-8"),
                ("/instruments.css", "text/css; charset=utf-8"),
@@ -214,6 +228,8 @@ def files(space):
                  for weight in (400, 500, 600)))}
     return {"/": (os.path.join(WEB, "index.html"),
                   "text/html; charset=utf-8"), **web,
+            "/submoa.pine": (os.path.join(lf.HERE, "sniper_rebuild.pine"),
+                              "text/plain; charset=utf-8"),
             "/sniper_state.json": (space.state, "application/json"),
             "/live_paper.json": (space.live, "application/json"),
             "/chart.json": (space.chart, "application/json"),
@@ -223,6 +239,7 @@ def files(space):
 def serve(space, port):
     """The page at http://127.0.0.1:PORT, reachable from here only."""
     server = http.server.ThreadingHTTPServer(
-        ("127.0.0.1", port), functools.partial(Pages, files=files(space)))
+        ("127.0.0.1", port), functools.partial(
+            Pages, files=files(space), tape=live_charts.QuoteTape(space)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
