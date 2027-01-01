@@ -13,9 +13,10 @@ are never pooled or used to fill gaps in each other.
     ./submoa status    # is it running, and what is it doing
     ./submoa check     # test every data channel; records nothing
     ./submoa alerts    # make or show the ntfy topic and send a test
-    ./submoa backup    # copy both databases now and read the copy back
+    ./submoa backup    # copy the databases now and read the copy back
     ./submoa restore COPY    # put a copy into an empty data folder
     ./submoa report    # running figures
+    ./submoa modules   # each setup on its own: entries and results so far
     ./submoa verdict   # the pass/fail rule, at its fixed looks only
 
 To type `submoa` from anywhere, link it into a folder on your PATH:
@@ -26,8 +27,8 @@ broker account and no key. On a server systemd does all of this:
 [server.md](server.md).
 
 Everything it writes is in `live_data/`, which is not committed:
-`ledger.db`, `paper.db`, `sniper_state.json`, `live_paper.json`,
-`chart.json`, `live.log` and `settings.env`. The ledger starts at the
+`ledger.db`, `paper.db`, `modules.db`, `sniper_state.json`,
+`live_paper.json`, `chart.json`, `live.log` and `settings.env`. The ledger starts at the
 first run. Nothing is backfilled.
 
 ## Phone alerts
@@ -67,7 +68,8 @@ not. After an outage SubMOA says which minutes were not scanned.
 ## Backup
 
 After each session both databases are copied with SQLite's own backup,
-read back, counted and given a checksum. Set `BACKUP_DIR` in
+read back, counted and given a checksum. The
+[module ledger](modules.md) is copied with them when it exists. Set `BACKUP_DIR` in
 `live_data/settings.env` to a folder that leaves the computer, such as
 iCloud Drive; without it copies stay in `live_data/backups`. On a Google
 Cloud server `BACKUP_BUCKET` also sends each copy to

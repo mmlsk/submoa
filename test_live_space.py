@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -444,16 +445,39 @@ class TestBackup(Case):
 
     def test_restored_copy_is_the_same_and_nothing_is_overwritten(self):
         path = live_backup.save(self.home, self.now, "1")
-        self.assertEqual(sorted(os.listdir(path)),
-                         ["ledger.db", "manifest.json", "paper.db"])
+        self.assertEqual(sorted(os.listdir(path)), [
+            "ledger.db", "manifest.json", "modules.db", "paper.db"])
         with self.assertRaises(FileExistsError):
             live_backup.restore(path, self.home)
         empty = os.path.join(self.copies, "new")
         live_backup.restore(path, empty)
-        for name in live_backup.FILES:
+        for name in (*live_backup.FILES, *live_backup.EXTRA):
             self.assertEqual(
                 live_backup._counts(os.path.join(self.home, name)),
                 live_backup._counts(os.path.join(empty, name)))
+
+    def test_the_module_ledger_never_costs_the_copy_of_the_other_two(self):
+        with open(self.space.modules, "r+b") as handle:
+            handle.write(b"not a database")
+        path = live_backup.save(self.home, self.now, "1")
+        self.assertEqual(sorted(os.listdir(path)),
+                         ["ledger.db", "manifest.json", "paper.db"])
+        self.assertIn("modules.db", live_backup.verify(path)["left_out"])
+        os.remove(self.space.modules)
+        for name in (*live_backup.FILES, *live_backup.EXTRA):
+            for end in ("", "-wal", "-shm"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(os.path.join(self.home, name + end))
+        live_backup.restore(path, self.home)
+        self.assertFalse(os.path.exists(self.space.modules))
+
+    def test_a_copy_without_a_module_ledger_is_whole(self):
+        for end in ("", "-wal", "-shm"):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.space.modules + end)
+        path = live_backup.save(self.home, self.now, "1")
+        self.assertEqual(live_backup.listed(path), live_backup.FILES)
+        self.assertNotIn("left_out", live_backup.verify(path))
 
     def test_a_damaged_copy_is_refused(self):
         path = live_backup.save(self.home, self.now, "1")
@@ -493,7 +517,8 @@ class TestBackup(Case):
         sent = self.bucket()
         self.assertTrue(self.space.back_up(at(16, 22)))
         self.assertEqual(sent, [f"2027-01-05T162220/{name}" for name in
-                                ("ledger.db", "paper.db", "manifest.json")])
+                                ("ledger.db", "paper.db", "modules.db",
+                                 "manifest.json")])
         self.assertIn("also in Google Cloud Storage", ls._copy(self.space)[1])
 
     def test_a_copy_damaged_on_the_way_is_a_failed_backup(self):
@@ -662,6 +687,22 @@ class TestPageData(Case):
         self.assertEqual(len(self.space.newest), 3)
         self.assertIn("chart SPY", told.getvalue())
 
+    def test_a_module_fault_never_costs_a_scan(self):
+        with mock.patch.object(ls.module_ledger, "run_pass",
+                               side_effect=sqlite3.OperationalError), \
+                contextlib.redirect_stderr(io.StringIO()) as told:
+            result = self.space.tick()
+        self.assertEqual(result["scan"]["errors"], {})
+        self.assertEqual(len(self.space.newest), 3)
+        self.assertIn("modules SPY", told.getvalue())
+
+    def test_the_module_pass_reads_the_bars_the_scan_read(self):
+        with mock.patch.object(ls.module_ledger, "run_pass") as passed:
+            self.space.tick()
+        self.assertEqual([call.args[:2] for call in passed.call_args_list],
+                         [(self.space.modules, s) for s in ls.SYMBOLS])
+        self.assertEqual(len(self.fetched), 3)
+
     def test_a_page_fault_still_writes_the_running_figures(self):
         with mock.patch.object(live_page, "rule", side_effect=KeyError), \
                 contextlib.redirect_stderr(io.StringIO()):
@@ -775,6 +816,15 @@ class TestCommands(Case):
             self.assertNotIn("No open position", told)
             self.assertIn("Paper trades closed: 2, total +5.00 USD", told)
 
+    def test_modules(self):
+        code, told = self.run_main("modules")
+        self.assertEqual((code, told), (1, "No module entries yet\n"))
+        self.space.tick()
+        code, told = self.run_main("modules")
+        self.assertEqual(code, 0)
+        self.assertIn("0 entries in 0 sessions", told)
+        self.assertIn("not a verdict", told)
+
     def test_backup_and_restore(self):
         self.space.tick()
         code, told = self.run_main("backup")
@@ -783,7 +833,7 @@ class TestCommands(Case):
         code, told = self.run_main("restore", path)
         self.assertEqual((code, "Nothing was restored" in told), (1, True))
         self.assertEqual(self.run_main("restore")[0], 1)
-        for name in live_backup.FILES:
+        for name in (*live_backup.FILES, *live_backup.EXTRA):
             os.remove(os.path.join(self.home, name))
         code, told = self.run_main("restore", path)
         self.assertEqual((code, "0 signals" in told), (0, True))
