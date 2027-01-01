@@ -25,18 +25,19 @@ import live_forward as lf
 import regime
 import scanner
 
-DEFINITION = "modules_v2_2027-01-01"
+DEFINITION = "modules_v3_2027-01-01"
 TIMEFRAMES = (1, 5, 15)     # minutes; the score itself runs on 5
 OPENING_RANGE = 15          # minutes, whatever the bars
 ON = 0.8                # share of a component's maximum that counts as on
 EXIT_BEFORE_CLOSE = 10  # minutes, as in the live space
+RUN_STOP = 0.5          # ATR: the small stop of the result with no target
 LATE_MINUTES = 5        # seen later than this after its bar closed: late
 NOISE = "noise_area"
 SCORED = tuple(scanner.COMPONENT_MAX)
 MODULES = (*SCORED, NOISE, *context.MODULES)
 SIDES = (("CALL", "call_components", "put_components", "trend_up"),
          ("PUT", "put_components", "call_components", "trend_down"))
-MEASURES = ("r", "bp_60", "bp_close")
+MEASURES = ("r", "bp_60", "bp_close", "bp_run")
 FALSE_FINDS = 0.10      # share of marked cells allowed to be luck
 PRIOR = 50              # coin-flip trades mixed into the cautious win rate
 STORED = ("definition", "module", "symbol", "timeframe", "direction",
@@ -63,6 +64,8 @@ CREATE TABLE IF NOT EXISTS fires (
   bars_held INTEGER,
   bp_60 REAL, bp_close REAL,        -- in the entry's direction
   through TEXT,                     -- last bar the results used
+  bp_run REAL,                      -- stop half an ATR away, no target
+  worst_bp REAL,                    -- largest move against the entry
   UNIQUE (module, symbol, direction, timeframe, signal_ts)
 );
 """
@@ -171,6 +174,27 @@ def last_start(close_minutes, minutes):
     return context.OPEN + room // minutes * minutes
 
 
+def run(usable, entry, sign, atr):
+    """(result, worst move against) in bp of an entry with a small stop
+    and no target, over the bars it may use.
+
+    The stop is half an ATR against the entry; a bar that opens beyond
+    it fills at its open. Without a stop-out the entry is held to the
+    last bar. The worst move is measured to the end whatever the stop
+    did, so that other stop distances can be read from it later.
+    """
+    stop, out = entry - sign * RUN_STOP * atr, None
+    worst = 0.0
+    for bar in usable:
+        low = bar.low if sign > 0 else bar.high
+        worst = max(worst, -sign * (low / entry - 1) * 1e4)
+        if out is None and sign * (low - stop) <= 0:
+            out = bar.open if sign * (bar.open - stop) < 0 else stop
+    if out is None:
+        out = usable[-1].close
+    return sign * (out / entry - 1) * 1e4, worst
+
+
 def outcome(fire, session, close_minutes=None):
     """What one entry did, from that session's completed bars so far.
 
@@ -218,6 +242,7 @@ def outcome(fire, session, close_minutes=None):
         told["bp_60"] = moved(usable[min(hour, len(usable)) - 1].close)
     if over:
         told["bp_close"] = moved(usable[-1].close)
+        told["bp_run"], told["worst_bp"] = run(usable, entry, sign, atr)
         if "barrier" not in told:
             told.update(barrier="TIME", bars_held=len(usable),
                         r=sign * (usable[-1].close - entry) / atr)
@@ -243,13 +268,24 @@ def connect(path):
                 conn.execute("ALTER TABLE fires RENAME TO fires_v1")
                 conn.execute(SCHEMA.replace("IF NOT EXISTS ", ""))
                 conn.execute(
-                    "INSERT INTO fires SELECT id,definition,software,"
+                    "INSERT INTO fires (id,definition,software,module,"
+                    "symbol,direction,timeframe,signal_ts,recorded_at,late,"
+                    "price,atr,call_score,put_score,regime,regime_detail,"
+                    "context,status,entry,stop,target,barrier,r,bars_held,"
+                    "bp_60,bp_close,through) "
+                    "SELECT id,definition,software,"
                     "module,symbol,direction,5,signal_ts,recorded_at,late,"
                     "price,atr,call_score,put_score,regime,regime_detail,?,"
                     "status,entry,stop,target,barrier,r,bars_held,bp_60,"
                     "bp_close,through FROM fires_v1", (json.dumps({
                         "definition": context.DEFINITION,
                         "reason": "recorded before context was stored"}),))
+        elif columns and "bp_run" not in columns:
+            # Entries closed before 2.4.0 have no small-stop result, and
+            # none is worked out for them afterwards.
+            with conn:
+                conn.execute("ALTER TABLE fires ADD COLUMN bp_run REAL")
+                conn.execute("ALTER TABLE fires ADD COLUMN worst_bp REAL")
         conn.executescript(SCHEMA)
     except BaseException:
         conn.close()
@@ -297,10 +333,12 @@ def resolve(conn, symbol, minutes, bars):
         told = outcome(dict(row), session)
         conn.execute(
             "UPDATE fires SET status=?,entry=?,stop=?,target=?,barrier=?,"
-            "r=?,bars_held=?,bp_60=?,bp_close=?,through=? WHERE id=?",
+            "r=?,bars_held=?,bp_60=?,bp_close=?,through=?,bp_run=?,"
+            "worst_bp=? WHERE id=?",
             (told["status"], *(told.get(k) for k in (
                 "entry", "stop", "target", "barrier", "r", "bars_held",
-                "bp_60", "bp_close", "through")), row["id"]))
+                "bp_60", "bp_close", "through", "bp_run", "worst_bp")),
+             row["id"]))
         closed += told["status"] != "open"
     return closed
 
@@ -522,7 +560,7 @@ def text(rows, title="Module ledger"):
     days = {row["signal_ts"][:10] for row in rows}
     head = (f"{'':16}{'entries':>8}{'wins':>7}{'cautious':>9}"
             f"{'1-ATR exits, R':>17}{'after 60 min, bp':>18}"
-            f"{'to the close, bp':>18}")
+            f"{'to the close, bp':>18}{'small stop, bp':>18}")
     lines = [
         f"{title}: {len(rows)} entries in {len(days)} sessions "
         f"({DEFINITION}, {regime.DEFINITION}, {context.DEFINITION})",
@@ -550,6 +588,8 @@ def text(rows, title="Module ledger"):
         "wins      target before stop, of the entries that reached one",
         f"cautious  the same with {PRIOR} coin-flip trades mixed in, so "
         "that a short run cannot look like skill",
+        f"small stop  stop {RUN_STOP} ATR away, no target, held to the "
+        "end; entries closed before 2.4.0 have none",
         "*         survives the number of cells in its table (false-"
         f"discovery rate {FALSE_FINDS:.0%})",
         "An edge of 0.10 R needs about 800 entries to show; 0.05 R about "

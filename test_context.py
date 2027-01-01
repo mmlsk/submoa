@@ -397,6 +397,32 @@ class TestLedger(unittest.TestCase):
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM fires_v1").fetchone()[0], 1)
         self.assertEqual(ml.counts(self.path), {"closed": 1, "late": 0})
+        self.assertIsNone(row["bp_run"])
+
+    def test_a_ledger_without_the_small_stop_gains_its_columns(self):
+        before = ml.SCHEMA.replace(
+            "  bp_run REAL,                      -- stop half an ATR away,"
+            " no target\n", "").replace(
+            "  worst_bp REAL,                    -- largest move against "
+            "the entry\n", "")
+        self.assertNotIn("bp_run", before)
+        conn = sqlite3.connect(self.path)
+        with contextlib.closing(conn), conn:
+            conn.executescript(before)
+            conn.execute(
+                "INSERT INTO fires (definition,module,symbol,direction,"
+                "timeframe,signal_ts,recorded_at,late,price,atr,regime,"
+                "regime_detail,context,status,r,bp_close) VALUES "
+                "('modules_v2_2027-01-01','orb','SPY','CALL',15,"
+                "'2026-12-31T10:00:00-05:00','n',0,680,1,'range','{}','{}',"
+                "'closed',1.0,7.0)")
+        for _ in range(2):
+            ml.connect(self.path).close()
+        row, = ml.read(self.path)
+        self.assertEqual((row["r"], row["bp_close"], row["bp_run"],
+                          row["worst_bp"], row["definition"]),
+                         (1.0, 7.0, None, None, "modules_v2_2027-01-01"))
+        self.assertIsNone(ml.figures([row])["bp_run"])
 
     def test_the_page_gets_rounded_figures(self):
         now = BARS[-1].ts + timedelta(minutes=6)
@@ -427,6 +453,9 @@ class TestLive(unittest.TestCase):
         self.path = os.path.join(folder.name, "modules.db")
         self.now = BARS[-1].ts + timedelta(minutes=6)
         self.asked = []
+        switch = mock.patch.dict(os.environ, {"MINUTE_BARS": "on"})
+        switch.start()
+        self.addCleanup(switch.stop)
 
     def ones(self, symbol):
         self.asked.append(symbol)
@@ -489,10 +518,11 @@ class TestLive(unittest.TestCase):
         self.assertIn("empty Yahoo", told["SPY"]["errors"][1])
         self.assertGreater(told["SPY"]["new"], 20)
 
-    def test_one_minute_bars_can_be_switched_off(self):
-        with mock.patch.dict(os.environ, {"MINUTE_BARS": "off"}):
-            live_modules.run(self.path, {"SPY": BARS}, self.now, "1",
-                             self.ones)
+    def test_one_minute_bars_are_fetched_only_when_switched_on(self):
+        for value in ("off", "", "yes"):
+            with mock.patch.dict(os.environ, {"MINUTE_BARS": value}):
+                live_modules.run(self.path, {"SPY": BARS}, self.now, "1",
+                                 self.ones)
         live_modules.run(self.path, {"SPY": BARS}, self.now, "1", None)
         self.assertEqual((self.asked, sorted(self.frames())), ([], [5, 15]))
 

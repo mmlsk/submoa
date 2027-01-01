@@ -163,10 +163,10 @@ worthless options, which are losses.
   On HTTP 403 or 429 the space stops asking for 15 minutes.
 - **Bars and VIX:** Yahoo Finance. On HTTP 429 bar requests stop for 15
   minutes.
-- **1-minute bars for the [module ledger](modules.md):** Yahoo Finance,
-  one more request for each ETF and scan. They feed no signal and no
-  paper trade. On a refusal only that ledger waits, for an hour.
-  `MINUTE_BARS=off` in `live_data/settings.env` stops the requests.
+- **1-minute bars for the [module ledger](modules.md):** off unless
+  `MINUTE_BARS=on` is in `live_data/settings.env`. When on: Yahoo
+  Finance, one more request for each ETF and scan. They feed no signal
+  and no paper trade. On a refusal only that ledger waits, for an hour.
 
 **Checked in the session on 2026-12-31, 09:52 to 10:14 New York.** The
 export was recorded every 15 seconds, 88 times, beside other sources:

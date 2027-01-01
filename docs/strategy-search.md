@@ -5,16 +5,22 @@ tested on part B. This page lists every idea tried on part A (2024-02-05 to
 2025-05-30, 331 sessions, SPY and QQQ), also the failed ones. The more ideas
 are tried, the likelier one of them looks good by luck, so the count matters.
 
-**Ideas tried: 24. Ideas good enough for part B: 0. Part B is still
+**Ideas tried: 27. Ideas good enough for part B: 0. Part B is still
 sealed.** One idea, the opening-range break held to the close, passed
 its bar on part A at ETF level, missed it narrowly when priced with
 options, and then **failed on 2016 to 2023**, years no idea had been
 chosen on. It has left the watch list.
 
-Ideas 1 to 11, 13 to 22 and 23 had their rule and their bar written down
-before the result was seen, and none was adjusted afterwards. Ideas 12
-and 24 are tables that were read without a rule; what they suggested is
-listed as hypotheses, not as results.
+Ideas 1 to 11, 13 to 22, 23 and 25 to 27 had their rule and their bar
+written down before the result was seen, and none was adjusted
+afterwards. Ideas 12 and 24 are tables that were read without a rule;
+what they suggested is listed as hypotheses, not as results.
+
+**From idea 25 on, ideas are developed on 2016 to 2023 and checked on
+part A.** Part A has been looked at too often to find anything on it
+again: 24 ideas, about 130 table cells and 11 more tries in the
+[Pine reviews](audits/self-review-2027-01-01.md). An idea must now pass
+on the old years first and on part A second. Part B is not touched.
 
 ## 1 to 3: does the ETF move the right way?
 
@@ -228,6 +234,98 @@ What it says:
 A stop and a target one ATR away, the exit the score uses, cuts winners
 as early as losers. Every variant that helps here does the opposite.
 
+## 25: a small stop and no target
+
+Idea 24 suggested that cutting the loss early and setting no target
+helps. The module ledger now stores that result for every entry
+(`bp_run`: stop half an ATR away, no target, held to the end). Rule
+written first: a module holds when its average on 2016 to 2023 has the
+same sign in both halves and |t| of at least 3.2 (5% over about forty
+cells), and the same sign with |t| of at least 2 on part A.
+
+| 5-minute bars | 2016 to 2023, to the close | 2016 to 2023, small stop | Part A, small stop |
+|---|---|---|---|
+| The score's 13 setups together (251,591 and 41,401 entries) | +0.20 (t 0.8) | +0.43 (t 2.4) | −0.03 (t −0.1) |
+| Best single module, `volume_profile` | −0.03 (t −0.2) | +0.66 (t 3.2) | +0.30 (t 0.6) |
+| Trend-day label, `noise_area` | +3.04 (t 1.7) | +1.75 (t 2.9) | −0.21 (t −0.2) |
+| Fair value gap | +0.87 (t 2.2) | +0.48 (t 2.3) | −0.26 (t −0.6) |
+
+On 15-minute bars the 13 setups together make +0.55 bp (t 1.7) and
++0.48 bp (t 0.5). **No module holds, on either bar length.**
+
+- The stop changes the shape and not the average. On 5-minute bars 85%
+  of entries are stopped; 14% end in profit, with +46 bp against −7 bp.
+  That is what a price without drift gives for the same plan.
+- The largest pooled figure is 0.4 bp a trade. One bp of cost is more.
+- On part A the stop took the opening-range break on 15-minute bars
+  from +8.28 bp (t 2.9) to +2.73 bp (t 1.3). The stop of idea 24 sat
+  at the far side of the opening range, not half an ATR from the
+  entry. A stop inside the noise of the bars is a cost, not a
+  protection.
+
+## 26: the scanner's nine stocks on unusual volume
+
+The published opening-range rule earns its return on "stocks in play":
+of more than 7,000 US stocks, the 20 with the most unusual volume each
+day ([Zarattini, Barbon, Aziz](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4729284)).
+Here it is tried on the nine single stocks the scanner already watches
+(AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, MU), split-adjusted
+5-minute bars, 2016 to May 2025. Rule written first: the first bar's
+volume at least twice its 14-session mean; direction of the first
+candle; in after a 5-minute bar closes beyond the first bar's range;
+stop at its far side; out 10 minutes before the close. It holds with
+t of at least 2.8 and one sign in both halves on 2016 to 2023, then t of
+at least 2 on part A.
+
+| bp a trade, before costs | 2016 to 2023 | to 2019 | from 2020 | Part A |
+|---|---|---|---|---|
+| **In play** (854 and 130 trades) | +14.01 (t 1.8) | +21.25 (t 2.2) | +4.22 (t 0.3) | +7.46 (t 0.5) |
+| Volume 1 to 2 times usual | +9.66 (t 2.8) | +9.31 (t 2.1) | +9.95 (t 1.9) | +3.34 (t 0.4) |
+| Volume below usual | +3.17 (t 1.6) | +5.38 (t 2.2) | +1.04 (t 0.3) | +3.66 (t 0.8) |
+| In play minus the rest | +8.99 (t 1.2) | +14.81 (t 1.5) | +0.51 (t 0.0) | +3.90 (t 0.2) |
+| Every day, no volume rule (13,646 and 2,295 trades) | +5.59 (t 2.9) | +7.54 (t 3.2) | +3.74 (t 1.2) | +3.79 (t 0.8) |
+
+**It does not hold.** The sign is the published one in every cell and
+the order is right (more volume, more follow-through), but:
+
+- In-play days are 6% of stock-days for nine large stocks, 854 trades in
+  eight years. The uncertainty is 8 bp; an effect of 14 bp cannot be
+  told from none. By year: 2016 to 2018 about +27 bp, 2019 to 2025
+  between −3 and +13.
+- The nine names are today's winners, chosen with hindsight. Long trades
+  carry the result (+19 bp against +8 bp short), as that would predict.
+- The published effect needs the whole market each morning. Nine names
+  are the wrong universe, and this test cannot speak for the right one.
+
+## 27: dealer gamma as a trend-day label
+
+The Tradytics connector has a daily series of modelled dealer net gamma
+for SPY and QQQ from mid 2021. The common reading: below zero, dealers
+trade with the move and days trend. Rule written first: label = the
+previous session's net gamma is below zero; following the day's move at
+each half hour (as in ideas 5 to 11) must pay more on labelled days, t
+of at least 2 on the development years and on part A.
+
+The series has a break on 2022-03-07, seen before any price was joined
+to it: earlier values are negative nearly every day and ten times
+larger, because the vendor's model changed when its option flow gained a
+signed side. The development window that counts therefore starts there,
+and this was written down before the result.
+
+| Following the day's move, bp | After negative gamma | After positive | Difference |
+|---|---|---|---|
+| 2022-03-08 to 2023 (914 ETF-sessions) | +7.78 (t 2.7) | +2.00 (t 0.8) | +5.78 (t 1.8) |
+| Part A (662 ETF-sessions) | +2.70 (t 1.0) | +5.26 (t 1.5) | −2.57 (t −0.9) |
+
+**It does not hold:** below the bar on the development years and the
+other sign on part A. The check of the data itself fails too. If the
+label meant what it says, days after negative gamma would be wider. On
+QQQ they are (164 against 140 bp on part A), on SPY they are narrower
+(101 against 156 bp, t −3.1). The sign of one ETF's own total is not a
+usable regime label. Not tried, and the only open variant: the S&P 500
+index options' gamma, where most of the hedging is, as the label for
+SPY.
+
 ## Hypotheses that wait for live entries
 
 These were found on part A after the fact. Part A cannot test them again,
@@ -248,6 +346,8 @@ until then.
   https://www.sciencedirect.com/science/article/abs/pii/S0304405X18301351
 - First bar on high volume: Zarattini, Barbon, Aziz,
   https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4729284
+- Dealer gamma: Tradytics, daily history of modelled dealer exposure,
+  https://tradytics.com/learn/what-is-gamma-exposure-gex
 - Noise area: Zarattini, Aziz, Barbon,
   https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4824172
 - Counting cells: Benjamini, Hochberg,
@@ -258,6 +358,8 @@ until then.
 ## Limits
 
 Option prices are past trades with an assumed spread, not quotes. Prices are
-not adjusted for dividends. Ideas 5 to 24 use SPY and QQQ only, so "the
-other ETF" is one ETF and not market breadth. The research scripts are
+not adjusted for dividends. Ideas 5 to 25 and 27 use SPY and QQQ only, so
+"the other ETF" is one ETF and not market breadth. Idea 26 uses nine
+stocks chosen with hindsight. Idea 27 rests on a vendor's model whose
+method changed in March 2022. The research scripts are
 not part of the live space and are kept outside this repository.

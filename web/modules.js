@@ -12,10 +12,11 @@
     "others: differ": "Other ETFs differ", "others: unknown": "Other ETFs not known",
     "day: event": "Release day", "day: ordinary": "Ordinary day", "day: unknown": "Calendar ends",
     "volume: busy": "Volume above usual", "volume: quiet": "Volume below usual", "volume: unknown": "Volume not known" };
-  const MEASURES = [["r", "Stop or target", "R", 3], ["bp_60", "After 60 min", "bp", 2], ["bp_close", "To the close", "bp", 2]];
+  const MEASURES = [["r", "Stop or target", "R", 3], ["bp_60", "After 60 min", "bp", 2], ["bp_close", "To the close", "bp", 2],
+    ["bp_run", "Small stop", "bp", 2]];
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const signed = (v, d) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(d)}`;
+  const signed = (v, d) => { const size = Math.abs(v).toFixed(d); return `${Number(size) === 0 ? "" : v < 0 ? "−" : "+"}${size}`; };
   const percent = (v) => (v == null ? "–" : `${(100 * v).toFixed(1)}%`);
   let told = null, received = "", minutes = 5;
 
@@ -58,6 +59,7 @@
         cell.t == null ? "" : `, t ${signed(cell.t, 1)}`} in ${cell.entries} entries, ${cell.sessions} sessions`}</span><small>Past sessions: ${
       esc(cell.past)}. Needs ${esc(cell.needs)}.</small></li>`).join("")}</ul>`;
     $("modules-key").textContent = "Before costs. Entry at the next bar's open, stop and target one ATR away, everything closed 10 minutes before the session ends. "
+      + "Small stop, no target: the stop is half an ATR away and the rest is held to that same end; judge it by its average, not by how often it wins. "
       + "t is the result divided by its uncertainty, counting a session as one piece of news: below 2 is chance. "
       + "A star survives the number of cells in its table. None of this changes a signal or a paper trade.";
   }

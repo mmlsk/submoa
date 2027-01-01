@@ -11,8 +11,8 @@
 .modules .frames button[aria-selected="true"] { background: var(--control); color: var(--text); }
 .modules .frames button:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
 .modules .grid { overflow-x: auto; }
-.modules .row { display: grid; grid-template-columns: minmax(170px, 1.5fr) 72px 72px 84px repeat(3, minmax(136px, 1fr)); align-items: center;
-  column-gap: 16px; min-height: 38px; min-width: 820px; border-top: 1px solid var(--rule); color: var(--muted); }
+.modules .row { display: grid; grid-template-columns: minmax(170px, 1.5fr) 72px 72px 84px repeat(4, minmax(136px, 1fr)); align-items: center;
+  column-gap: 16px; min-height: 38px; min-width: 1060px; border-top: 1px solid var(--rule); color: var(--muted); }
 .modules .row.top { min-height: 32px; border-top: 0; color: var(--faint); font-size: 13px; }
 .modules .row > span:first-child { color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modules .row.top > span:first-child { color: var(--faint); font-weight: 400; }
@@ -26,8 +26,13 @@
 .modules li small, .modules .key { color: var(--faint); font-size: 13px; }
 .modules .key { margin: 22px 0 0; max-width: 96ch; }
 .modules .empty { padding: 6px 0 4px; color: var(--muted); max-width: 62ch; }
+@media (max-width: 1180px) {
+  .modules .row { grid-template-columns: minmax(150px, 1.5fr) 64px 64px repeat(4, minmax(120px, 1fr)); column-gap: 12px; min-width: 830px; }
+  .modules .wide { display: none; }
+  .modules .num small { min-width: 44px; margin-left: 6px; }
+}
 @media (max-width: 720px) {
   .modules { padding: 16px; }
-  .modules .row { grid-template-columns: minmax(184px, 1.4fr) 60px 64px repeat(3, minmax(128px, 1fr)); min-width: 740px; }
+  .modules .row { grid-template-columns: minmax(184px, 1.4fr) 60px 64px repeat(4, minmax(128px, 1fr)); min-width: 920px; }
   .modules .wide { display: none; }
 }

@@ -2,9 +2,10 @@
 
 After a scan the live space hands over the 5-minute bars it fetched. From
 them come the 15-minute bars, and each ETF is read beside the others.
-1-minute bars are the one thing fetched here: one more Yahoo request for
-each ETF and scan. If Yahoo refuses, the 1-minute ledger waits an hour
-and the scan itself is not slowed or paused.
+1-minute bars are the one thing fetched here, and only with
+MINUTE_BARS=on: one more Yahoo request for each ETF and scan. If Yahoo
+refuses, the 1-minute ledger waits an hour and the scan itself is not
+slowed or paused.
 
 Because the scan runs once every five minutes, only the newest 1-minute
 bar is seen in time. The four before it are recorded late and left out
@@ -52,8 +53,8 @@ def minute_bars(symbol, timeout=20, now=None):
 
 
 def wanted():
-    """Is the 1-minute ledger switched on? MINUTE_BARS=off stops it."""
-    return os.environ.get("MINUTE_BARS", "").strip().lower() != "off"
+    """Is the 1-minute ledger switched on? Only with MINUTE_BARS=on."""
+    return os.environ.get("MINUTE_BARS", "").strip().lower() == "on"
 
 
 def run(path, seen, now, software, minute_bars_from=minute_bars,

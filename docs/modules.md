@@ -1,7 +1,7 @@
 # Module ledger and regime reading
 
 **Status:** records only. Nothing here changes a signal, a paper trade or
-the pass/fail rule. Definitions: `modules_v2_2027-01-01`,
+the pass/fail rule. Definitions: `modules_v3_2027-01-01`,
 `regime_v1_2027-01-01`, `context_v1_2027-01-01` and `events_v1_2027-01-01`.
 Code: `module_ledger.py`, `regime.py`, `context.py`, `events.py`,
 `live_modules.py`, `history_modules.py`.
@@ -111,7 +111,7 @@ which needs the sector ETFs.
 | Gap through the stop | Filled at that bar's open, so a loss can exceed 1 R |
 | End | The bar that closes 10 minutes before the session does, early closes included |
 
-Three results are stored for each entry, because the review found that
+Four results are stored for each entry, because the review found that
 the exit decides more than the entry:
 
 | Column | Meaning |
@@ -119,8 +119,21 @@ the exit decides more than the entry:
 | `r` | Stop or target, whichever came first, in ATR; at the end if neither |
 | `bp_60` | Move in the entry's direction after one hour of bars, in bp; to the end if the session ends sooner |
 | `bp_close` | The same to the end of the session |
+| `bp_run` | Small stop, no target: a stop half an ATR against the entry (a bar that opens beyond it fills at its open), otherwise held to the end of the session, in bp |
 
-All three are before costs; the table above says what a bp weighs.
+All four are before costs; the table above says what a bp weighs.
+`worst_bp` is stored beside them: the largest move against the entry
+before the end, whatever the stop did. Entries closed before release
+2.4.0 have neither figure, and none is worked out for them afterwards.
+
+**How to read the small stop.** It loses often and small and wins seldom
+and large: on past sessions 14% of 5-minute entries and 24% of
+15-minute entries end in profit. Its win rate says nothing; only its
+average does, and a stop cannot create an average. On a price with no
+drift, a plan that risks 1 to make 3 wins one time in four and earns
+nothing. The figure to beat is therefore `bp_close` of the same entries.
+On 2016 to 2023 and on part A no module's small-stop average passed the
+bars set beforehand ([idea 25](strategy-search.md)).
 
 ## Regime reading
 
@@ -161,8 +174,11 @@ the paper trade and the chart are already done.
   four before it are late. Live 1-minute figures therefore grow from one
   bar in five; past sessions use all of them.
 - **If Yahoo refuses the 1-minute bars,** that ledger waits an hour. The
-  scan is not slowed or paused. `MINUTE_BARS=off` switches the extra
-  requests off altogether.
+  scan is not slowed or paused.
+- **1-minute bars are off unless asked for.** From release 2.4.0 they
+  are fetched only with `MINUTE_BARS=on` in `live_data/settings.env`.
+  On past sessions they added noise and nothing else, and live they see
+  one bar in five.
 
 - **Late entries.** An entry is marked late when a newer bar of its
   length already existed, or when its bar had closed more than five
@@ -180,7 +196,7 @@ the paper trade and the chart are already done.
 ## Reading the table
 
 `submoa modules` prints, for each bar length, one row per module: entries,
-wins, a cautious win rate, and the three results with a t-value in
+wins, a cautious win rate, and the four results with a t-value in
 brackets.
 
 - **t counts a session as one piece of news.** Entries of one day, in
@@ -188,8 +204,8 @@ brackets.
   overstate every t several times over.
 - **Cautious win rate.** The win rate with 50 coin-flip trades mixed in.
   Twelve wins in fifteen reads 80%; cautiously it reads 57%.
-- **The star.** The 5-minute table has 17 modules times 3 results, 51
-  cells, and about two of any 51 pass t = 2 by luck. A star marks the
+- **The star.** The 5-minute table has 17 modules times 4 results, 68
+  cells, and about three of any 68 pass t = 2 by luck. A star marks the
   cells that survive
   [Benjamini and Hochberg's](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
   rule at a false-discovery rate of 10%, counted within one table.
@@ -346,8 +362,11 @@ cell to watch in live entries, and nothing more yet.
 
 The question was fixed before any result: at a half-hour mark, is there a
 label, known at that moment, under which following the day's move pays
-and outside which it does not? 8,214 decision points, every half hour
-from 10:00 to 15:00, SPY and QQQ. The result is the move in the day's
+and outside which it does not? 6,936 decision points in the 317
+sessions of part A that had a reading, every half hour from 10:00 to
+15:00, SPY and QQQ. (Until release 2.4.0 this page said 8,214, which is
+the count with part C added; every figure in the table was always part A
+alone.) The result is the move in the day's
 direction from the next bar to 10 minutes before the close.
 
 **Acceptance rule, also fixed before:** the difference between yes and no
