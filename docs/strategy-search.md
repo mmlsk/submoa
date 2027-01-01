@@ -5,15 +5,16 @@ tested on part B. This page lists every idea tried on part A (2024-02-05 to
 2025-05-30, 331 sessions, SPY and QQQ), also the failed ones. The more ideas
 are tried, the likelier one of them looks good by luck, so the count matters.
 
-**Ideas tried: 22. Ideas good enough for part B: 0. Part B is still
+**Ideas tried: 24. Ideas good enough for part B: 0. Part B is still
 sealed.** One idea, the opening-range break held to the close, passed
-its bar at ETF level and missed it narrowly when priced with options. It
-is followed in live entries.
+its bar on part A at ETF level, missed it narrowly when priced with
+options, and then **failed on 2016 to 2023**, years no idea had been
+chosen on. It has left the watch list.
 
-Ideas 1 to 11 and 13 to 22 had their rule and their bar written down
-before the result was seen, and none was adjusted afterwards. Idea 12 is a
-table that was read without a rule; what it suggested is listed at the
-end as hypotheses, not as results.
+Ideas 1 to 11, 13 to 22 and 23 had their rule and their bar written down
+before the result was seen, and none was adjusted afterwards. Ideas 12
+and 24 are tables that were read without a rule; what they suggested is
+listed as hypotheses, not as results.
 
 ## 1 to 3: does the ETF move the right way?
 
@@ -95,6 +96,9 @@ and does not carry over to the two index ETFs.
 
 ## The one candidate: the opening-range break, held to the close
 
+*It later failed on 2016 to 2023: see idea 23. This section is kept as
+it was written.*
+
 **The rule.** The first 15 minutes set a range. When a 15-minute bar
 closes beyond it and the scored bar before did not, enter at the next
 bar's open in that direction and leave 10 minutes before the close. No
@@ -159,13 +163,70 @@ found on, and if its part A average were exactly true, part B would
 show it at t 2 with a chance of about 46%; if the truth is half of it,
 about 15%. The seal is worth more than that.
 
-**What follows.** The setup is followed in live entries from the next
-session, under **Under watch** on the page and in `submoa modules`. If
-the effect is as large as on part A, about 160 sessions give an even
-chance of seeing it at t 2, and about 330 a four-in-five chance. If it
-is half as large, four times as many. In option form, at the part A
-average, about 370 sessions. The live ledger follows the ETF price only;
-it stores no option price for this setup yet.
+## 23: the candidate on 2016 to 2023
+
+Part A starts in February 2024 only because option prices start there.
+ETF bars go back to 2016, so the ETF-level rule could be tested on 1,993
+sessions that no idea had been chosen on. The rule was written down
+before a bar of those years was downloaded: the same code, the first
+entry of each ETF and session, confirmed when t is at least 2, both
+halves are positive, and the total after 1 bp of cost stays above zero
+without the 12 best days.
+
+| First entry of each ETF and session | Trades | bp to the close | t |
+|---|---|---|---|
+| **2016-02 to 2023-12** | 3,227 on 1,799 days | **−0.90** | **−0.61** |
+| 2016-02 to 2019 | 1,612 | −1.79 | −1.1 |
+| 2020 to 2023 | 1,615 | −0.01 | −0.0 |
+| After 1 bp of cost | 3,227 | −1.90 | −1.3 |
+| SPY | 1,624 | −0.54 | −0.4 |
+| QQQ | 1,603 | −1.26 | −0.7 |
+| Part A, for comparison | 521 | +10.63 | 2.72 |
+
+By year: 2016 −2.24, 2017 −0.24, 2018 −4.57, 2019 −0.07, 2020 −9.61,
+2021 +1.38, 2022 +2.69, 2023 +5.77 bp. No year reaches t 2.
+
+**Not confirmed.** All three conditions fail. The part A result is
+treated as a product of 2024 and 2025, and the setup has left the watch
+list (release 2.3.1), as written down before the test. Its entries are
+still recorded with every other module's.
+
+## 24: twenty-two rearrangements of the opening-range break
+
+After idea 23 the old years became development data. A plain version of
+the rule, without the scanner, was run with other range lengths, bar
+lengths, exits and filters: 22 cells on 2016 to 2023, so about one of
+them reaches t 2 by luck.
+
+| Variant, first break of each ETF and session | 2016-2023, bp (t) | Part A, bp (t) |
+|---|---|---|
+| Range 5, 15, 30 or 60 minutes, signal on 5- or 15-minute bars, held to the close (8 cells) | −0.55 to +1.76 (−0.3 to 1.1) | −1.56 to +8.47 (−0.4 to 1.7) |
+| Range 15, signal 15, held to the close | +1.09 (0.7) | +3.55 (0.9) |
+| The same, out at 15:30 | +1.46 (0.9) | +2.89 (0.8) |
+| The same, stop at the far side of the range | +2.41 (1.7) | +6.23 (2.0) |
+| The same, stop at the middle of the range | +2.59 (2.1) | +5.21 (1.9) |
+| The same, out when a bar closes across VWAP | +1.84 (1.9) | +3.41 (1.4) |
+| The same, only breaks in the direction of the first candle | +3.63 (1.8) | +9.68 (2.0) |
+| The same, only breaks against the first candle | −3.28 (−1.2) | −6.87 (−0.8) |
+| First candle's direction and stop at the middle | +3.21 (2.1) | +6.63 (1.7) |
+| First candle's direction and out across VWAP | +2.80 (2.3) | +5.25 (1.5) |
+
+What it says:
+
+- **The plain rule gives +3.55 bp (t 0.9) on part A,** where the
+  scanner's version gave +10.63 bp (t 2.72) on the same sessions. The
+  pass in idea 22 depended on which bars the scanner happens to score.
+- **Cutting losers early and following the first candle point the same
+  way in both periods,** and in all four half-periods. The rule for
+  this check was written before part A was run: a lead holds when its t
+  there is at least 2. None does. They are leads, and small ones: 3 bp
+  a trade before costs.
+- **The yardstick.** Simply holding the ETF from the open to the close
+  earned +2.45 bp a session on SPY and +3.82 bp on QQQ in 2016 to 2023.
+  The best rearrangement is no larger than that.
+
+A stop and a target one ATR away, the exit the score uses, cuts winners
+as early as losers. Every variant that helps here does the opposite.
 
 ## Hypotheses that wait for live entries
 
@@ -197,6 +258,6 @@ until then.
 ## Limits
 
 Option prices are past trades with an assumed spread, not quotes. Prices are
-not adjusted for dividends. Ideas 5 to 22 use SPY and QQQ only, so "the
-other ETF" is one ETF and not market breadth. The research scripts are not part of the live
-space and are kept outside this repository.
+not adjusted for dividends. Ideas 5 to 24 use SPY and QQQ only, so "the
+other ETF" is one ETF and not market breadth. The research scripts are
+not part of the live space and are kept outside this repository.

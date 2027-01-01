@@ -427,11 +427,18 @@ class TestFigures(unittest.TestCase):
                self.row(4, 1.0, "fvg", timeframe=15, regime="trend_up"),
                self.row(5, 1.0, timeframe=15, bp_close=12.0),
                self.row(6, 1.0, bp_close=99.0)]
-        orb, fvg = ml.watch(rows)
-        self.assertEqual((orb["entries"], orb["value"]), (1, 12.0))
+        (fvg,) = ml.watch(rows)
         self.assertEqual((fvg["entries"], fvg["sessions"], fvg["value"]),
                          (2, 2, 1.0))
-        self.assertEqual([cell["entries"] for cell in ml.watch([])], [0, 0])
+        self.assertEqual([cell["entries"] for cell in ml.watch([])], [0])
+        whole = {"name": "a whole module", "timeframe": 15, "module": "orb",
+                 "side": None, "measure": "bp_close", "past": "", "needs": ""}
+        with mock.patch.object(ml, "WATCH", (whole,)):
+            (orb,) = ml.watch(rows)
+        self.assertEqual((orb["entries"], orb["value"]), (1, 12.0))
+
+    def test_what_failed_on_older_years_is_not_under_watch(self):
+        self.assertEqual([cell["module"] for cell in ml.WATCH], ["fvg"])
 
 
 class TestHistory(unittest.TestCase):
