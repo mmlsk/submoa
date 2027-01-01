@@ -729,7 +729,7 @@ class TestPageData(Case):
         with open(self.space.module_page) as handle:
             told = json.load(handle)
         self.assertEqual((told["entries"], told["timeframes"]), (0, []))
-        self.assertEqual(len(told["watch"]), 2)
+        self.assertEqual(len(told["watch"]), len(ls.module_ledger.WATCH))
         listed = live_page.files(self.space)
         self.assertEqual(listed["/modules.json"][0], self.space.module_page)
         for name in ("/modules.js", "/modules.css"):

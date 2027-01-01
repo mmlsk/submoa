@@ -461,16 +461,14 @@ def summary(rows):
     return out
 
 
-WATCH = (       # cells followed in live entries; docs/strategy-search.md
-    {"name": "Opening-range break on 15-minute bars, held to the "
-             "close",
-     "timeframe": 15, "module": "orb", "side": None, "measure": "bp_close",
-     "past": "+8.28 bp (t 2.9) on part A",
-     "needs": "about 160 sessions if it is as large as on part A"},
+# Cells followed in live entries; docs/strategy-search.md. The opening-
+# range break on 15-minute bars was here until 2.3.1: it was not confirmed
+# on 2016 to 2023 and left the list, as written down before that test.
+WATCH = (
     {"name": "Fair value gap with the trend label, 5-minute bars",
      "timeframe": 5, "module": "fvg", "side": "with_trend", "measure": "r",
      "past": "+0.098 R (t 3.0) on part A, found after the fact",
-     "needs": "about 800 entries"})
+     "needs": "about 800 entries"},)
 
 
 def watch(rows):
