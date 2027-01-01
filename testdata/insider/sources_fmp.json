@@ -1,0 +1,41 @@
+{
+ "_note": "Trimmed sample in the source's published format. Content is 2023 development data from the SEC reference (round4 ref2023.json), not a download from this source.",
+ "rows": [
+  {
+   "symbol": "HPK",
+   "filingDate": "2023-01-05 17:00:00",
+   "transactionDate": "2023-01-03",
+   "reportingName": "owner 1035234",
+   "typeOfOwner": "10 percent owner",
+   "transactionType": "P-Purchase",
+   "acquisitionOrDisposition": "A",
+   "securitiesTransacted": 200000,
+   "price": 14.46929,
+   "url": "https://www.sec.gov/x"
+  },
+  {
+   "symbol": "NXDT",
+   "filingDate": "2023-01-05 16:00:00",
+   "transactionDate": "2023-01-04",
+   "reportingName": "owner 1617176",
+   "typeOfOwner": "director",
+   "transactionType": "S-Sale",
+   "acquisitionOrDisposition": "D",
+   "securitiesTransacted": 10,
+   "price": 10.0,
+   "url": "https://www.sec.gov/y"
+  },
+  {
+   "symbol": "PLX",
+   "filingDate": "2023-01-04 16:00:00",
+   "transactionDate": "2023-01-03",
+   "reportingName": "owner 1625184",
+   "typeOfOwner": "director",
+   "transactionType": "P-Purchase",
+   "acquisitionOrDisposition": "A",
+   "securitiesTransacted": 1,
+   "price": 1.0,
+   "url": "https://www.sec.gov/z"
+  }
+ ]
+}

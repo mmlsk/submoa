@@ -1,0 +1,26 @@
+﻿iShares Core S&P Small-Cap ETF
+Fund Holdings as of,"Dec 29, 2023"
+Inception Date,"May 22, 2000"
+Shares Outstanding,"710,200,000.00"
+Stock,"-"
+Bond,"-"
+Cash,"-"
+Other,"-"
+
+Ticker,Name,Type,Sector,Asset Class,Market Value,Notional Value,Shares,Price,Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date,Notional Weight,Market Weight
+"ELF","ELF BEAUTY INC","EQUITY","Consumer Staples","Equity","532,920,600.80","532,920,600.80","3,692,120.00","144.34","United States","NYSE","USD","1.00","USD","-","-","-"
+"ANF","ABERCROMBIE AND FITCH CLASS A","EQUITY","Consumer Discretionary","Equity","297,215,032.62","297,215,032.62","3,369,021.00","88.22","United States","NYSE","USD","1.00","USD","-","-","-"
+"CWEN","CLEARWAY ENERGY INC CLASS C","EQUITY","Utilities","Equity","109,884,168.55","109,884,168.55","4,005,985.00","27.43","United States","NYSE","USD","1.00","USD","-","-","-"
+"CWEN","CLEARWAY ENERGY INC CLASS C","SWAP","Utilities","Equity","0.00","40,427,924.94","1,473,858.00","27.43","United States","NYSE","USD","1.00","USD","-","-","-"
+"USD","USD CASH","CASH","Cash and/or Derivatives","Cash","17,628,262.19","17,628,262.19","-1,324,798,316.00","100.00","United States","-","USD","1.00","USD","-","-","-"
+"XTSLA","BLK CSH FND TREASURY SL AGENCY","STIF","Cash and/or Derivatives","Money Market","1,469,493,958.24","7,481,057.18","1,469,493,958.00","1.00","United States","-","USD","1.00","USD","-","-","-"
+"MSFUT","CASH COLLATERAL MSFUT USD","COLLATERAL","Cash and/or Derivatives","Cash Collateral and Margins","5,619,000.00","5,619,000.00","5,619,000.00","100.00","United States","-","USD","1.00","USD","Feb 01, 2009","-","-"
+"GSISW","CASH COLLATERAL USD GSISW","COLLATERAL","Cash and/or Derivatives","Cash Collateral and Margins","5,260,000.00","5,260,000.00","5,260,000.00","100.00","United States","-","USD","1.00","USD","May 01, 2002","-","-"
+"-","OMNIAB INC $15.00 VESTING Prvt","WARRANT","Health Care","Equity","4.51","4.51","450,637.00","0.00","United States","NO MARKET (E.G. UNLISTED)","USD","1.00","USD","-","-","-"
+"-","OMNIAB INC $12.50 VESTING Prvt","WARRANT","Health Care","Equity","4.51","4.51","450,637.00","0.00","United States","NO MARKET (E.G. UNLISTED)","USD","1.00","USD","-","-","-"
+"MARGIN_USD","FUTURES USD MARGIN BALANCE","CASH","Cash and/or Derivatives","Cash Collateral and Margins","-1,274,185.06","-1,274,185.06","-1,274,185.00","100.00","United States","-","USD","1.00","USD","Jan 01, 2000","-","-"
+"JPMSW","CASH COLLATERAL USD JPMSW","COLLATERAL","Cash and/or Derivatives","Cash Collateral and Margins","-34,904,099.51","-34,904,099.51","-34,760,000.00","100.00","United States","-","USD","1.00","USD","May 01, 2002","-","-"
+"HSBBK","CASH COLLATERAL USD HSBSW","COLLATERAL","Cash and/or Derivatives","Cash Collateral and Margins","-128,621,004.21","-128,621,004.21","-128,090,000.00","100.00","United States","-","USD","1.00","USD","Jan 01, 2001","-","-"
+
+"The content contained herein is owned or licensed by BlackRock and/or its third-party information providers and is protected by applicable copyrights, trademarks, service marks, and/or other intellectual property rights. Such content is solely for your personal, non-commercial use. Accordingly, you may not copy, distribute, modify, post, frame or deep link this content. You may download material displayed on this Website for your personal use provided you also retain all copyright and other proprietary notices contained on the materials. Modification or use of the materials for any other purpose violates BlackRock's intellectual property rights.
+Holdings subject to change. See www.iShares.com for the most recent funds holdings.

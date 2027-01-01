@@ -222,6 +222,7 @@ def files(space):
                ("/instruments.js", "text/javascript; charset=utf-8"),
                ("/instruments.css", "text/css; charset=utf-8"),
                ("/modules.js", "text/javascript; charset=utf-8"),
+               ("/insider.js", "text/javascript; charset=utf-8"),
                ("/modules.css", "text/css; charset=utf-8"),
                ("/mark.svg", "image/svg+xml"),
                *((f"/barlow-{weight}.woff2", "font/woff2")
@@ -233,7 +234,8 @@ def files(space):
             "/sniper_state.json": (space.state, "application/json"),
             "/live_paper.json": (space.live, "application/json"),
             "/chart.json": (space.chart, "application/json"),
-            "/modules.json": (space.module_page, "application/json")}
+            "/modules.json": (space.module_page, "application/json"),
+            "/insider.json": (space.insider_page, "application/json")}
 
 
 def serve(space, port):

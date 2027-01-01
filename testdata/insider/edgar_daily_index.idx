@@ -1,0 +1,20 @@
+Description:           Daily Index of EDGAR Dissemination Feed by Form Type
+Last Data Received:    Sep 20, 2023
+Comments:              webmaster@sec.gov
+Anonymous FTP:         ftp://ftp.sec.gov/edgar/
+ 
+ 
+ 
+ 
+Form Type   Company Name                                                  CIK
+      Date Filed  File Name
+---------------------------------------------------------------------------------------------------------------------------------------------
+1-A POS     Energy Exploration Technologies, Inc.                         1830166     20230920    edgar/data/1830166/0001193125-23-238440.txt         
+1-A POS     Masterworks 254, LLC                                          1969185     20230920    edgar/data/1969185/0001493152-23-033199.txt         
+4           ABEONA THERAPEUTICS INC.                                      318306      20230920    edgar/data/318306/0001493152-23-033142.txt          
+4           ACCEL X STRATEGIC PARTNERS LP                                 1430231     20230920    edgar/data/1430231/0001209191-23-050151.txt         
+4           ACNB CORP                                                     715579      20230920    edgar/data/715579/0000715579-23-000074.txt          
+4           ACNB CORP                                                     715579      20230920    edgar/data/715579/0000715579-23-000075.txt          
+4           ACNB CORP                                                     715579      20230920    edgar/data/715579/0000715579-23-000076.txt          
+4/A         Bawabeh Morris                                                1642369     20230920    edgar/data/1642369/0000930413-23-002158.txt         
+4/A         Billerbeck Darin G                                            1388177     20230920    edgar/data/1388177/0001209191-23-050165.txt         

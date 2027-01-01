@@ -1,0 +1,218 @@
+{
+  "hits": {
+    "total": {
+      "value": 4,
+      "relation": "eq"
+    },
+    "hits": [
+      {
+        "_index": "edgar_file",
+        "_id": "0001914713-23-000010:primary_doc.xml",
+        "_score": null,
+        "_source": {
+          "ciks": [
+            "0001507237",
+            "0000050493"
+          ],
+          "period_ending": "2023-09-20",
+          "file_num": [
+            "000-14706"
+          ],
+          "display_names": [
+            "Ingle Sharp Laura  (CIK 0001507237)",
+            "INGLES MARKETS INC  (IMKTA)  (CIK 0000050493)"
+          ],
+          "xsl": "xslF345X05",
+          "schema_version": "X0508",
+          "sequence": 1,
+          "root_forms": [
+            "4"
+          ],
+          "file_date": "2023-09-20",
+          "biz_states": [
+            "NC"
+          ],
+          "sics": [
+            "5411"
+          ],
+          "form": "4",
+          "adsh": "0001914713-23-000010",
+          "film_num": [
+            "231267188"
+          ],
+          "biz_locations": [
+            "",
+            "Asheville, NC"
+          ],
+          "file_type": "4",
+          "file_description": "PRIMARY DOCUMENT",
+          "inc_states": [
+            "",
+            "NC"
+          ],
+          "items": []
+        },
+        "sort": [
+          1695168000000,
+          "0001914713-23-000010:primary_doc.xml"
+        ]
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001903596-23-000739:ownership.xml",
+        "_score": null,
+        "_source": {
+          "ciks": [
+            "0001599510",
+            "0000096885"
+          ],
+          "period_ending": "2023-09-15",
+          "file_num": [
+            "001-31990"
+          ],
+          "display_names": [
+            "Dowling Vincent J. Jr  (CIK 0001599510)",
+            "TEL INSTRUMENT ELECTRONICS CORP  (TIKK)  (CIK 0000096885)"
+          ],
+          "xsl": "xslF345X05",
+          "schema_version": "X0508",
+          "sequence": 1,
+          "root_forms": [
+            "4"
+          ],
+          "file_date": "2023-09-20",
+          "biz_states": [
+            "NJ"
+          ],
+          "sics": [
+            "3670"
+          ],
+          "form": "4",
+          "adsh": "0001903596-23-000739",
+          "film_num": [
+            "231267559"
+          ],
+          "biz_locations": [
+            "",
+            "East Rutherford, NJ"
+          ],
+          "file_type": "4",
+          "file_description": null,
+          "inc_states": [
+            "",
+            "NJ"
+          ],
+          "items": []
+        },
+        "sort": [
+          1695168000000,
+          "0001903596-23-000739:ownership.xml"
+        ]
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001835681-23-000144:wk-form4_1695248463.xml",
+        "_score": null,
+        "_source": {
+          "ciks": [
+            "0001858856",
+            "0001835681"
+          ],
+          "period_ending": "2023-09-19",
+          "file_num": [
+            "001-40684"
+          ],
+          "display_names": [
+            "DANIEL MARCY  (CIK 0001858856)",
+            "POWERSCHOOL HOLDINGS, INC.  (PWSC)  (CIK 0001835681)"
+          ],
+          "xsl": "xslF345X05",
+          "schema_version": "X0508",
+          "sequence": 1,
+          "root_forms": [
+            "4"
+          ],
+          "file_date": "2023-09-20",
+          "biz_states": [
+            "CA"
+          ],
+          "sics": [
+            "7372"
+          ],
+          "form": "4",
+          "adsh": "0001835681-23-000144",
+          "film_num": [
+            "231267447"
+          ],
+          "biz_locations": [
+            "",
+            "Folsom, CA"
+          ],
+          "file_type": "4",
+          "file_description": "FORM 4",
+          "inc_states": [
+            "",
+            "DE"
+          ],
+          "items": []
+        },
+        "sort": [
+          1695168000000,
+          "0001835681-23-000144:wk-form4_1695248463.xml"
+        ]
+      },
+      {
+        "_index": "edgar_file",
+        "_id": "0001835681-23-000142:wk-form4_1695248377.xml",
+        "_score": null,
+        "_source": {
+          "ciks": [
+            "0001670485",
+            "0001835681"
+          ],
+          "period_ending": "2023-09-19",
+          "file_num": [
+            "001-40684"
+          ],
+          "display_names": [
+            "Shander Eric Ryan  (CIK 0001670485)",
+            "POWERSCHOOL HOLDINGS, INC.  (PWSC)  (CIK 0001835681)"
+          ],
+          "xsl": "xslF345X05",
+          "schema_version": "X0508",
+          "sequence": 1,
+          "root_forms": [
+            "4"
+          ],
+          "file_date": "2023-09-20",
+          "biz_states": [
+            "CA"
+          ],
+          "sics": [
+            "7372"
+          ],
+          "form": "4",
+          "adsh": "0001835681-23-000142",
+          "film_num": [
+            "231267445"
+          ],
+          "biz_locations": [
+            "",
+            "Folsom, CA"
+          ],
+          "file_type": "4",
+          "file_description": "FORM 4",
+          "inc_states": [
+            "",
+            "DE"
+          ],
+          "items": []
+        },
+        "sort": [
+          1695168000000,
+          "0001835681-23-000142:wk-form4_1695248377.xml"
+        ]
+      }
+    ]
+  }
+}

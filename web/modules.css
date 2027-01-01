@@ -5,6 +5,10 @@
   order: 9;
 }
 .modules[hidden] { display: none; }
+#insider li, #insider .empty { overflow-wrap: anywhere; }
+#insider details { margin-top: 12px; font-size: 13px; }
+#insider details ul { margin-top: 12px; }
+#insider a { color: inherit; }
 .modules h3 {
   margin: 24px 0 8px;
   font-size: 14px;

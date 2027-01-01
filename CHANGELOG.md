@@ -12,6 +12,34 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.8.0
+
+- New: `submoa insider`, a paper ledger for one rule from the strategy
+  search. When an officer or director reports an open-market purchase
+  of at least USD 100,000 in a mid or small cap (SEC Form 4), the
+  ledger enters on paper at the next open, holds 60 sessions and
+  compares the result with IWM. Definition `insider_v1_2027-01-04`;
+  filings from 2027-01-04 count. Rules: `docs/insider.md`.
+- It records only. It has its own database, `insider.db`, runs in
+  short batches outside market hours and never touches the scanner,
+  its signals, the paper trades or their pass/fail rule.
+- The SEC document is the only source of a signal's figures. Filings
+  are found through the SEC's daily index, its latest-filings feed and
+  its full-text search, and missed ones through per-issuer filing
+  lists, the ExecBuys.com daily file and, with a key, Finnhub,
+  Financial Modeling Prep or SEC-API.io. Each quarter the SEC's own
+  data set audits completeness.
+- Every qualifying purchase in the market is recorded. Only those
+  recorded before their entry open, in the universe, eligible and
+  priced count. Final rows cannot be rewritten.
+- `docs/insider-rule.md`: the pass/fail rule, fixed before the first
+  entry. Looks after 12, 24, 36, 48 and 60 counted months from April
+  2027, judged against IWM.
+- Set `SEC_CONTACT` in `settings.env` to switch it on; without it the
+  module makes no request. `submoa check` gains three rows, the page
+  one section, the backup one file.
+- `docs/audits/insider-ledger-2027-01-01.md`: the decisions behind it
+  and the independent checks.
 ## 2.7.0
 
 - Explore the latest ETF session on the live page. Pin a candle, compare
