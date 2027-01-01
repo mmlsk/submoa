@@ -910,12 +910,12 @@ until then.
 
 ## Limits
 
-Option prices are past trades with an assumed spread, not quotes. Prices are
-not adjusted for dividends. Ideas 5 to 25 and 27 to 39 use SPY and QQQ only, so
-"the other ETF" is one ETF and not market breadth. Idea 26 uses nine
-stocks chosen with hindsight. Idea 27 rests on a vendor's model whose
-method changed in March 2022. Round 4 (ideas 40 to 61) rests on one bar vendor from 2016, assumed
-costs and dated fund holdings as the stock lists; file names given
-there are relative to the research folder `round4/`. The research
-scripts are not part of the live space and are kept outside this
-repository.
+Option prices are past trades with an assumed spread, not quotes. Prices
+are not adjusted for dividends. Ideas 5 to 25 and 27 to 39 use SPY and
+QQQ only, so "the other ETF" is one ETF and not market breadth. Idea 26
+uses nine stocks chosen with hindsight. Idea 27 rests on a vendor's
+model whose method changed in March 2022. Round 4 (ideas 40 to 61) rests
+on one bar vendor from 2016, assumed costs and dated fund holdings as
+the stock lists; file names given there are relative to the research
+folder `round4/`. The research scripts are not part of the live space
+and are kept outside this repository.
