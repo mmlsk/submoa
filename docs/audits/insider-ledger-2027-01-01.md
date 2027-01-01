@@ -65,9 +65,14 @@ read?
 | SEC per-issuer filing list | none | Fetches a filing another source says we lack | 27 of 27 on sampled issuers |
 | SEC quarterly data set | none | Completeness audit, from the 15th after each quarter | Rule parity on 12 dates, see below |
 | ExecBuys.com daily file (CC BY 4.0) | none | Second market-wide list | Two real days, see below |
-| Finnhub | `FINNHUB_KEY` | Per-symbol check, ten symbols a night | Adapter tested on saved answers only |
+| Finnhub | `FINNHUB_KEY` | Per-symbol check, ten symbols a night | Live on 2027-01-02, see the note below the table |
 | Financial Modeling Prep | `FMP_KEY` | Latest filings page | Adapter tested on saved answers only |
 | SEC-API.io | `SECAPI_KEY` | Search by filing date | Adapter tested on saved answers only |
+
+Added 2027-01-02: the first live Finnhub answers showed that its date
+filter is the trade date, not the filing date. The adapter asked only
+for the filing date and so missed most purchases. Fixed in 2.8.1. No
+signal could be affected: this source only cross-checks.
 
 Not used: OpenInsider (its terms forbid copying), Alpha Vantage (no
 filing date, 25 requests a day), Nasdaq pages, Quiver (paid), Zacks
@@ -193,8 +198,8 @@ verifier before this report:
 
 ## Limits
 
-- The three keyed outside sources ran only against saved answers. No
-  key was available.
+- Financial Modeling Prep and SEC-API.io ran only against saved
+  answers. No key was available.
 - No outside source reaches back to 2023, so none could be compared
   with the research signals.
 - Yahoo is the default price source. It gives one symbol per request
