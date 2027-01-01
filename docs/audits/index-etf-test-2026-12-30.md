@@ -65,6 +65,11 @@ verdict, because only those three samples are judged.
     python3 index_test.py                  # status and verdicts
     python3 index_test.py --show-running   # interim figures, no verdict
 
+The [live rule](../live-space-rule.md) alone decides whether to consider
+real money, but an index-test STOP puts a live PASS on hold; because
+`live_rule.py` does not read this test, the operator must run
+`python3 index_test.py` and check manually for STOP before acting on a live PASS.
+
 ## Why these three, and why it is not proof
 
 The frozen scanner was replayed on Yahoo 5-minute bars for 59 sessions,
@@ -114,6 +119,11 @@ unreliable. This was seen on one afternoon; mornings were not checked.
 Nothing is changed here, because `premium_r` is a versioned
 definition. This test solves IV from the quoted mid instead, at the
 ETF price implied by put-call parity 15 minutes before the fetch.
+
+Note added 2027-01-01 at merge: The legacy headline `premium_r` is unchanged.
+From 2027-01-04, release 2.6.0 records `premium_r_solved_iv` (definition
+`solved_iv_v1_2027-01-04`) beside it as a parallel annotation, never pooled
+with it. This test's option model is separate from both.
 
 ## Limits
 

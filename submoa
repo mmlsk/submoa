@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+from live_space import main
+
+raise SystemExit(main())

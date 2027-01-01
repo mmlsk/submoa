@@ -1,0 +1,179 @@
+# Changelog
+
+The version is in `VERSION`. Raising it on `main` creates a GitHub
+release with the notes below.
+
+- **First number:** scoring, trade rules or a results series changed, so
+  results before and after must not be mixed.
+- **Second number:** something new, results still comparable.
+- **Third number:** a fix.
+
+Rule sets keep their own dated names (for example
+`live_paper_v1_2026-12-31`). Those say which rules produced a row; this
+number says which software was running.
+
+## 2.5.0
+
+- The module ledger stores a fourth result for every entry: a stop half
+  an ATR away, no target, held to the end (`bp_run`), and the largest
+  move against the entry (`worst_bp`). Definition
+  `modules_v3_2027-01-01`. An existing ledger gains the two columns;
+  entries already closed keep them empty. The live page shows the new
+  column.
+- 1-minute bars are now off unless `MINUTE_BARS=on` is set. They added
+  nothing on past sessions and are seen live only one bar in five.
+- `docs/strategy-search.md`: ideas 25 to 27 (small stop, the scanner's
+  stocks on unusual volume, dealer gamma). None holds. Ideas are from
+  now on developed on 2016 to 2023 and checked on part A.
+- `docs/audits/self-review-2027-01-01.md`: what is weak in the research
+  so far, with the checks that were run.
+- `docs/modules.md` gave 8,214 decision points for the trend-day table;
+  the table is part A alone, 6,936.
+
+## 2.4.0
+
+- The live page draws every reading the scanner stores. A new section,
+  **Readings behind the score**, shows the price among its twelve levels
+  and one small instrument for each reading of the scored bar.
+- **Score by condition** says which side leads and draws the plan as a
+  ruler from the stop to the three targets, with the ATR as its unit.
+- **Signals in R** draws how far each signal went against and in favour
+  and where it closed, and the option's return against the ETF's move.
+- **Side tests** lists A to J with how many signals met each, how many
+  did not and how many are not known, then the option-price estimate.
+- A signal's row unfolds to its own ruler in R, its score by condition,
+  the option quote and its side tests. Data channels show the price bars
+  of each ETF. The notes stored with the figures are under the page.
+- Motion shows change only: figures count, needles glide, a chart is
+  drawn once. "Reduce motion" in the system switches it off.
+- Layout, tablet and phone views and the setup table were tidied.
+- A test keeps the signal line and the chop mark on the page equal to
+  the scanner's own settings.
+- Display only. Signals, paper trades, the pass or fail rule and scoring
+  are unchanged.
+
+## 2.3.1
+
+- The opening-range break on 15-minute bars is no longer under watch. It
+  was tested on 2016 to 2023 under a rule written down beforehand and
+  was not confirmed. Its entries are still recorded.
+- `docs/strategy-search.md`: ideas 23 and 24.
+
+## 2.3.0
+
+- The module ledger follows every setup on 1-minute and 15-minute bars
+  as well as 5-minute bars. 15-minute bars are built from the bars the
+  scan already has; 1-minute bars cost one more Yahoo request for each
+  ETF and scan. `MINUTE_BARS=off` switches that off.
+- Three new modules built on what the score cannot see: the first bar on
+  high volume, all ETFs on the same side, and the first bar after a CPI,
+  jobs or Fed release. The release calendar for 2024 to 2027 is in
+  `events.py`.
+- Each entry also stores whether the other ETFs agreed and which
+  releases were due that day.
+- The live page has a section **Each setup on its own**, with a tab for
+  each bar length and the two cells under watch.
+- `docs/strategy-search.md` lists every idea tried on past sessions,
+  with the one candidate and its weak points.
+- The first ledger's table is kept as `fires_v1`; its rows are carried
+  over as 5-minute entries.
+- Signals, paper trades, the pass or fail rule and scoring are unchanged.
+
+## 2.2.0
+
+- `submoa modules`: every component of the score is followed as its own
+  small strategy, with its own entry, stop, target and three results.
+  Entries go to `modules.db`, a database of their own.
+- A trend-day reading is stored beside each entry. It is unproven: seven
+  definitions were tried on past sessions and none passed.
+- `python3 history_modules.py A` prints the same table for past sessions.
+- Backups include `modules.db` when it exists.
+- Signals, paper trades, the pass or fail rule and scoring are unchanged.
+  Rules and results: `docs/modules.md`.
+
+## 2.1.0
+
+- `BACKUP_BUCKET` sends every backup from a Google Cloud server to Cloud
+  Storage. The server can add copies there but not change or delete them.
+
+## 2.0.0
+
+The paper-trade rules changed, so results from here on are a new series.
+Only the trial day of 2026-12-31 was recorded under the old ones.
+
+- Paper trades use the contract that expires on the next session day
+  instead of the same day. The same-day contract is bought and sold beside
+  each trade for comparison and decides nothing.
+- SPY and QQQ have one position each instead of one between them.
+- The pass or fail rule keeps its looks and limits and judges the new
+  trades (`live_rule_v2_2027-01-04`).
+- Outage alarm: ntfy tells your phone when SubMOA, its computer or its
+  connection has stopped, or was not running at the open.
+- Backup: a checked copy of both databases after every session, plus
+  `submoa backup` and `submoa restore`.
+- `deploy/install.sh` installs and updates SubMOA on a Debian or Ubuntu
+  server, where systemd keeps it running.
+- The page shows both positions, when each contract expires, the outage
+  alarm and the last backup.
+- Scoring is unchanged.
+
+## 1.4.0
+
+- New design for the page. The first screen now holds the open trade or
+  the day's result, how far each ETF is from a signal, and the whole
+  session.
+- SPY, QQQ and IWM are measured against one 9-point line. Each bar is made
+  of the conditions that scored, and choosing one changes the chart.
+- Price, score, VIX and the bars received share one time axis and one
+  cursor. Paper trades are drawn where they happened, from stop to target.
+- Signals and paper trades are one table. A signal of the session shown
+  opens its bar in the chart.
+- An open trade shows its best bid so far instead of a small line chart.
+- Yellow now only ever means a signal; green and red mean money, or a data
+  channel that works or does not.
+- Scoring, recording, paper trades and the rule are unchanged.
+
+## 1.3.0
+
+- `submoa connect` adds the owner's Freedom24 key and shows the account's
+  quotes beside the public feed. The secret key goes into the macOS
+  Keychain, and the only request SubMOA can send with it reads quotes.
+- SubMOA stays on the public feed unless the account's quotes are live,
+  the owner agrees, and the count has not begun (2027-01-04).
+- `submoa disconnect` removes the key.
+- Scoring, recording, paper trades and the rule are unchanged.
+
+## 1.2.0
+
+- New page: price bars with VWAP and key levels, the score through the
+  day, all 13 conditions, paper results, what happened to each signal,
+  progress of the pass or fail test, price bars received, VIX and data
+  channels.
+- How near SPY, QQQ and IWM are to a signal, shown while no position is
+  open.
+- `submoa start`, `stop` and `restart` run it in the background, and
+  `submoa status` says what it is doing.
+- Phone alerts name the contract in words, such as "SPY 730 call". On a
+  Mac, one alert a day if the battery runs low during the session.
+- Channel checks give times in Warsaw time, like the page.
+- README rewritten with diagrams; the scanner reference moved to
+  `docs/scanner.md`.
+- Scoring, recording, paper trades and the rule are unchanged.
+
+## 1.1.0
+
+- Pass/fail rule for the live space, fixed before counting starts on
+  2027-01-04 (`docs/live-space-rule.md`).
+- `submoa verdict` applies it at 40, 80, 160 and 240 counted sessions.
+  It reads only. Recording and trade rules are unchanged.
+
+## 1.0.0
+
+First numbered version.
+
+- Live space for SPY, QQQ and IWM: its own scanner run, ledger, live
+  option quotes, one paper position and a local page.
+- `submoa` command: `run`, `check`, `alerts`, `report`, `once`.
+- Phone alerts through ntfy: paper trades, a check after each open, and
+  data failures lasting three minutes.
+- Tests run on every pull request.

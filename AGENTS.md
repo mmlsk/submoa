@@ -67,6 +67,13 @@ modify in place.
 |---|---|
 | `scanner.py` | Core scoring (13 components), trade plans, outcome simulation. Canonical logic |
 | `live_forward.py` | Scan pass: fetch → quality → scan → record → resolve → export. Flock-serialised, idempotent |
+| `submoa` `live_space.py` `live_paper.py` | Separate SPY/QQQ/IWM runtime with its own ledger, live option quotes and paper positions. The main scan pass never imports it. Rules: `docs/live-space.md` |
+| `freedom24.py` | Optional signed quotes from the owner's Freedom24 account. Can send one read-only command; the key stays in the macOS Keychain |
+| `live_phone.py` `live_backup.py` | The live space's ntfy messages with its outage alarm, and its checked database copies |
+| `deploy/` | Installer and systemd unit for a server. Guide: `docs/server.md` |
+| `live_page.py` `web/` | The live space's page: display data, server, HTML, CSS and JavaScript. Draws stored figures, never scores or judges |
+| `live_rule.py` | `submoa verdict`: pre-registered pass/fail rule for the live space from 2027-01-04; read-only. Rule: `docs/live-space-rule.md` |
+| `module_ledger.py` `regime.py` `context.py` `events.py` `live_modules.py` `history_modules.py` | `submoa modules`: each component followed as its own small strategy on 1-, 5- and 15-minute bars, plus three modules built on volume, the other ETFs and the release calendar. A trend-day reading and that context are stored beside each entry. Own database, records only, feeds nothing. Rules and past-session results: `docs/modules.md`; every idea tried: `docs/strategy-search.md` |
 | `break_retest.py` `gex_shadow.py` `retrace_fvg.py` `cluster_exposure.py` `pulse_participation.py` | Shadows E/F/G/H/J |
 | `premium.py` `premium_r.py` | Shadow D gate; premium-adjusted parallel R |
 | `iv_history.py` `mboum_iv.py` | Daily ATM IV, record-only skew/term, IV-rank snapshots |
@@ -96,6 +103,8 @@ dashboard are hosted outside this repo; see `docs/`.
   confirm the scan pass actually calls your change.
 - **Error isolation.** One symbol's failure never kills the pass;
   one annotation's failure never loses the signal or its alert.
+- **Software version.** A change worth releasing raises `VERSION` and
+  adds a `CHANGELOG.md` entry; merging it to `main` makes the release.
 - **Definition versions.** New or changed shadow/gate definitions
   carry a version string (e.g. `pulse_j_v1_2026-12-27`) stored with
   each annotation.

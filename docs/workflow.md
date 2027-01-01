@@ -18,6 +18,10 @@ runtime (live), other AI agents, and local machines.
   propose changes. Workbenches never run a parallel live scanner
   and never hold a competing ledger.
 
+**Exception (owner's decision, 2026-12-31):** the live space
+(`docs/live-space.md`) is a second runtime with its own ledger. It never
+reads or writes the main ledger, and the two are never pooled.
+
 ## Roles
 
 | Environment | May do | May not do |
