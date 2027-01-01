@@ -156,6 +156,18 @@ class Sources(unittest.TestCase):
         self.assertEqual(log[0][1]["X-Finnhub-Token"], "k-finn")
         self.assertEqual(out["agree"], 1)
 
+    def test_finnhub_asks_by_trade_date(self):
+        """Live 2027-01-02: from/to select trades, not filings."""
+        def asked(day):
+            log = []
+            src.candidates("finnhub", day, env=KEYS, symbols=["VIR"],
+                           get=fake(sample("finnhub"), log=log))
+            return log[0][0]
+        self.assertIn("from=2022-11-21&to=2023-01-05", asked(DAY))
+        # Never a trade from the sealed months.
+        self.assertIn("from=2026-10-01&to=2026-10-20",
+                      asked(date(2026, 10, 20)))
+
     def test_finnhub_max_symbols(self):
         out = src.check("finnhub", DAY, SIGNALS, env=KEYS,
                         get=fake(sample("finnhub")), max_symbols=1)

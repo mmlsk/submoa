@@ -24,6 +24,8 @@ What the sources cannot do (see insider/SOURCES.md):
   "ExecBuys.com" with a link to https://execbuys.com/datasets/.
 - finnhub is per symbol (FINNHUB_KEY), so it can confirm that a signal
   exists or not; it cannot find a name outside the list it is given.
+  Its from/to filter is the trade date, so LOOKBACK days are asked for
+  and the filing date is matched here.
 - fmp (FMP_KEY) on the free plan gives only the latest 100 filings, so
   it answers for the current day only.
 - secapi (SECAPI_KEY) is market-wide by filing date; the free key is
@@ -36,10 +38,11 @@ import os
 import time
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 
 SEALED = (date(2025, 6, 2), date(2026, 9, 30))
 MIN_USD = 100_000
+LOOKBACK = 45                   # days from a trade to a late filing
 EXECBUYS = "https://execbuys.com/data/execbuys_open_market_90d.json"
 FINNHUB = ("https://finnhub.io/api/v1/stock/insider-transactions"
            "?symbol={}&from={}&to={}")
@@ -144,8 +147,11 @@ def execbuys(day, get, key, symbols, env):
 def finnhub(day, get, key, symbols, env):
     """Purchases (code P) filed on day for each symbol, from Finnhub."""
     out = []
+    first = day - timedelta(days=LOOKBACK)
+    if sealed(first):
+        first = SEALED[1] + timedelta(days=1)
     for symbol in symbols:
-        url = FINNHUB.format(symbol, day.isoformat(), day.isoformat())
+        url = FINNHUB.format(symbol, first.isoformat(), day.isoformat())
         doc = _json(get, url, {"X-Finnhub-Token": key,
                                "User-Agent": _agent(env)})
         for rec in doc.get("data") or []:

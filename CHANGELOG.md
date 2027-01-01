@@ -12,6 +12,13 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.8.1
+
+- Fix: the optional Finnhub check asked for trades made on the filing
+  date and so missed most purchases, which are filed a day or two
+  later. It now asks for the 45 days before and matches the filing
+  date. A cross-check only; no signal changes.
+
 ## 2.8.0
 
 - New: `submoa insider`, a paper ledger for one rule from the strategy
