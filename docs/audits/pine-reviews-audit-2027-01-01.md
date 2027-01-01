@@ -1,7 +1,8 @@
 # Three Pine reviews: what the tests could rule out
 
-**Outcome:** none of the eleven ideas goes to part B. Three tests ruled
-out a useful effect. The other eight were too weak to tell. No change
+**Outcome:** neither the eleven original ideas nor the follow-up goes
+to part B. Three of the original tests ruled out a useful effect.
+The other eight were too weak to tell. No change
 to the score, paper trades or the live pass or fail rule.
 
 1 January 2027. [Ideas 28 to 38](../strategy-search.md) give each result.
@@ -43,7 +44,9 @@ the chart. One needed a paid footprint feed.
 
 Setting aside Unusual Options Volume for lack of history on TradingView
 was a mistake. Alpaca has option trade bars with volume from February
-2024. A question using those bars is in preparation.
+2024. The follow-up, [idea 39](../strategy-search.md#39-unusual-option-volume),
+gave −0.55 bp over the next 30 minutes (t −1.22), ruling out a gain of
+2 bp in the stated direction before costs.
 
 **The owner's Pine v6 strategy.** Two separate exit orders left 60% of
 the position without a stop. The first two bars had no exit orders and

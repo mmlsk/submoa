@@ -5,22 +5,23 @@ tested on part B. This page lists every idea tried on part A (2024-02-05 to
 2025-05-30, 331 sessions, SPY and QQQ), also the failed ones. The more ideas
 are tried, the likelier one of them looks good by luck, so the count matters.
 
-**Ideas tried: 38. Ideas good enough for part B: 0. Part B is still
+**Ideas tried: 39. Ideas good enough for part B: 0. Part B is still
 sealed.** One idea, the opening-range break held to the close, passed
 its bar on part A at ETF level, missed it narrowly when priced with
 options, and then **failed on 2016 to 2023**, years no idea had been
 chosen on. It has left the watch list.
 
-Ideas 1 to 11, 13 to 23 and 25 to 38 had their rule and their bar
+Ideas 1 to 11, 13 to 23 and 25 to 39 had their rule and their bar
 written down before the result was seen, and none was adjusted
 afterwards. Ideas 12 and 24 are tables that were read without a rule;
 what they suggested is listed as hypotheses, not as results.
 
 **New ideas are developed on 2016 to 2023 and checked on part A.**
 Part A has been looked at too often to find anything on it again:
-38 ideas, including the 11 [Pine tries](audits/pine-reviews-audit-2027-01-01.md)
+39 ideas, including the 11 [Pine tries](audits/pine-reviews-audit-2027-01-01.md)
 made before this rule, and about 130 table cells. An idea must now pass
-on the old years first and on part A second. Part B is not touched.
+on the old years first and on part A second. Idea 39 had no old years,
+so even a yes could only make it a candidate. Part B is not touched.
 
 ## 1 to 3: does the ETF move the right way?
 
@@ -373,6 +374,34 @@ move of 0.10 R either way: outlier bars, volume bursts and absorption.
 See the [check of all three reviews](audits/pine-reviews-audit-2027-01-01.md)
 for what the other eight could have missed.
 
+## 39: unusual option volume
+
+Does unusually high near-money call volume relative to put volume in
+the nearest expiry, after allowing for the ETF's own move over the last
+30 minutes, predict a rise over the next 30 minutes?
+
+Alpaca 5-minute option trade bars, every half hour from 10:00 to 15:00
+(to noon on early closes). Go long in the top third of readings, short
+in the bottom third, hold for 30 minutes. This is neither stock volume
+on the scanner's nine stocks (idea 26) nor dealer gamma (idea 27).
+
+Option bars start in February 2024, so there was no development set.
+As written down before any data for this test were read, only part A
+decided the answer. Part B was never requested. Both halves had to be
+positive, with t at least 3.2 for a yes and 2.0 for a lead.
+
+| Entries | Sessions | bp before costs | t | First half, bp | Second half, bp | 95% interval, bp |
+|---|---|---|---|---|---|---|
+| 4,590 | 310 | −0.55 | −1.22 | −0.62 | −0.49 | −1.44 to +0.34 |
+
+The first run read bars after the close on three early-close days
+(−0.52 bp, t −1.14); using the exchange calendar instead gave the
+figures above and the same answer.
+
+**No.** This rules out a gain of 2 bp or more in the stated direction
+before costs. It says nothing about signed volume, quotes or other
+holding times.
+
 ## Hypotheses that wait for live entries
 
 These were found on part A after the fact. Part A cannot test them again,
@@ -405,7 +434,7 @@ until then.
 ## Limits
 
 Option prices are past trades with an assumed spread, not quotes. Prices are
-not adjusted for dividends. Ideas 5 to 25 and 27 to 38 use SPY and QQQ only, so
+not adjusted for dividends. Ideas 5 to 25 and 27 to 39 use SPY and QQQ only, so
 "the other ETF" is one ETF and not market breadth. Idea 26 uses nine
 stocks chosen with hindsight. Idea 27 rests on a vendor's model whose
 method changed in March 2022. The research scripts are
