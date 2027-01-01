@@ -27,7 +27,7 @@ import urllib.request
 from datetime import datetime
 
 FILES = ("ledger.db", "paper.db")
-EXTRA = ("modules.db",)         # copied when there, never required
+EXTRA = ("modules.db", "insider.db")  # copied when there, never required
 KEEP = 30                       # newest copies, plus the first of a month
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 TOKEN = ("http://metadata.google.internal/computeMetadata/v1/instance/"

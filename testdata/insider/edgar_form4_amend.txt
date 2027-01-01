@@ -1,0 +1,233 @@
+<SEC-DOCUMENT>0000930413-23-002158.txt : 20230920
+<SEC-HEADER>0000930413-23-002158.hdr.sgml : 20230920
+<ACCEPTANCE-DATETIME>20230920143034
+ACCESSION NUMBER:		0000930413-23-002158
+CONFORMED SUBMISSION TYPE:	4/A
+PUBLIC DOCUMENT COUNT:		1
+CONFORMED PERIOD OF REPORT:	20230316
+FILED AS OF DATE:		20230920
+DATE AS OF CHANGE:		20230920
+
+REPORTING-OWNER:	
+
+	OWNER DATA:	
+		COMPANY CONFORMED NAME:			Kulayba LLC
+		CENTRAL INDEX KEY:			0001617576
+
+	FILING VALUES:
+		FORM TYPE:		4/A
+		SEC ACT:		1934 Act
+		SEC FILE NUMBER:	001-14287
+		FILM NUMBER:		231266239
+
+	BUSINESS ADDRESS:	
+		STREET 1:		15 OCEAN AVENUE
+		CITY:			BROOKLYN
+		STATE:			NY
+		ZIP:			11225
+		BUSINESS PHONE:		718-938-1889
+
+	MAIL ADDRESS:	
+		STREET 1:		15 OCEAN AVENUE
+		CITY:			BROOKLYN
+		STATE:			NY
+		ZIP:			11225
+
+REPORTING-OWNER:	
+
+	OWNER DATA:	
+		COMPANY CONFORMED NAME:			Bawabeh Morris
+		CENTRAL INDEX KEY:			0001642369
+
+	FILING VALUES:
+		FORM TYPE:		4/A
+		SEC ACT:		1934 Act
+		SEC FILE NUMBER:	001-14287
+		FILM NUMBER:		231266240
+
+	MAIL ADDRESS:	
+		STREET 1:		15 OCEAN AVENUE
+		CITY:			BROOKLYN
+		STATE:			NY
+		ZIP:			11225
+
+ISSUER:		
+
+	COMPANY DATA:	
+		COMPANY CONFORMED NAME:			CENTRUS ENERGY CORP
+		CENTRAL INDEX KEY:			0001065059
+		STANDARD INDUSTRIAL CLASSIFICATION:	MINING, QUARRYING OF NONMETALLIC MINERALS (NO FUELS) [1400]
+		IRS NUMBER:				522107911
+		STATE OF INCORPORATION:			DE
+		FISCAL YEAR END:			1231
+
+	BUSINESS ADDRESS:	
+		STREET 1:		6901 ROCKLEDGE DR
+		STREET 2:		SUITE 800
+		CITY:			BETHESDA
+		STATE:			MD
+		ZIP:			20817
+		BUSINESS PHONE:		3015643200
+
+	MAIL ADDRESS:	
+		STREET 1:		6901 ROCKLEDGE DR
+		STREET 2:		SUITE 800
+		CITY:			BETHESDA
+		STATE:			MD
+		ZIP:			20817
+
+	FORMER COMPANY:	
+		FORMER CONFORMED NAME:	USEC INC
+		DATE OF NAME CHANGE:	19980629
+</SEC-HEADER>
+<DOCUMENT>
+<TYPE>4
+<TEXT>
+<XML>
+<ownershipDocument>
+
+    <schemaVersion>X0508</schemaVersion>
+
+    <documentType>4/A</documentType>
+
+    <periodOfReport>2023-03-16</periodOfReport>
+
+    <dateOfOriginalSubmission>2023-03-17</dateOfOriginalSubmission>
+
+    <notSubjectToSection16>0</notSubjectToSection16>
+
+    <issuer>
+        <issuerCik>0001065059</issuerCik>
+        <issuerName>CENTRUS ENERGY CORP</issuerName>
+        <issuerTradingSymbol>LEU</issuerTradingSymbol>
+    </issuer>
+
+    <reportingOwner>
+        <reportingOwnerId>
+            <rptOwnerCik>0001642369</rptOwnerCik>
+            <rptOwnerName>Bawabeh Morris</rptOwnerName>
+        </reportingOwnerId>
+        <reportingOwnerAddress>
+            <rptOwnerStreet1>15 OCEAN AVENUE</rptOwnerStreet1>
+            <rptOwnerStreet2></rptOwnerStreet2>
+            <rptOwnerCity>BROOKLYN</rptOwnerCity>
+            <rptOwnerState>NY</rptOwnerState>
+            <rptOwnerZipCode>11225</rptOwnerZipCode>
+            <rptOwnerStateDescription></rptOwnerStateDescription>
+        </reportingOwnerAddress>
+        <reportingOwnerRelationship>
+            <isDirector>0</isDirector>
+            <isOfficer>0</isOfficer>
+            <isTenPercentOwner>1</isTenPercentOwner>
+            <isOther>0</isOther>
+            <officerTitle></officerTitle>
+            <otherText></otherText>
+        </reportingOwnerRelationship>
+    </reportingOwner>
+
+    <reportingOwner>
+        <reportingOwnerId>
+            <rptOwnerCik>0001617576</rptOwnerCik>
+            <rptOwnerName>Kulayba LLC</rptOwnerName>
+        </reportingOwnerId>
+        <reportingOwnerAddress>
+            <rptOwnerStreet1>15 OCEAN AVENUE</rptOwnerStreet1>
+            <rptOwnerStreet2></rptOwnerStreet2>
+            <rptOwnerCity>BROOKLYN</rptOwnerCity>
+            <rptOwnerState>NY</rptOwnerState>
+            <rptOwnerZipCode>11225</rptOwnerZipCode>
+            <rptOwnerStateDescription></rptOwnerStateDescription>
+        </reportingOwnerAddress>
+        <reportingOwnerRelationship>
+            <isDirector>0</isDirector>
+            <isOfficer>0</isOfficer>
+            <isTenPercentOwner>1</isTenPercentOwner>
+            <isOther>0</isOther>
+            <officerTitle></officerTitle>
+            <otherText></otherText>
+        </reportingOwnerRelationship>
+    </reportingOwner>
+
+    <aff10b5One>0</aff10b5One>
+
+    <nonDerivativeTable>
+        <nonDerivativeHolding>
+            <securityTitle>
+                <value>Class A Common Stock</value>
+            </securityTitle>
+            <postTransactionAmounts>
+                <sharesOwnedFollowingTransaction>
+                    <value>1370776</value>
+                    <footnoteId id="F1"/>
+                </sharesOwnedFollowingTransaction>
+            </postTransactionAmounts>
+            <ownershipNature>
+                <directOrIndirectOwnership>
+                    <value>I</value>
+                    <footnoteId id="F2"/>
+                </directOrIndirectOwnership>
+                <natureOfOwnership>
+                    <value>By Kulayba LLC</value>
+                </natureOfOwnership>
+            </ownershipNature>
+        </nonDerivativeHolding>
+        <nonDerivativeHolding>
+            <securityTitle>
+                <value>Class A Common Stock</value>
+            </securityTitle>
+            <postTransactionAmounts>
+                <sharesOwnedFollowingTransaction>
+                    <value>1377676</value>
+                    <footnoteId id="F1"/>
+                </sharesOwnedFollowingTransaction>
+            </postTransactionAmounts>
+            <ownershipNature>
+                <directOrIndirectOwnership>
+                    <value>I</value>
+                    <footnoteId id="F2"/>
+                </directOrIndirectOwnership>
+                <natureOfOwnership>
+                    <value>By Kulayba LLC</value>
+                </natureOfOwnership>
+            </ownershipNature>
+        </nonDerivativeHolding>
+        <nonDerivativeHolding>
+            <securityTitle>
+                <value>Class A Common Stock</value>
+            </securityTitle>
+            <postTransactionAmounts>
+                <sharesOwnedFollowingTransaction>
+                    <value>1377776</value>
+                    <footnoteId id="F1"/>
+                </sharesOwnedFollowingTransaction>
+            </postTransactionAmounts>
+            <ownershipNature>
+                <directOrIndirectOwnership>
+                    <value>I</value>
+                    <footnoteId id="F2"/>
+                </directOrIndirectOwnership>
+                <natureOfOwnership>
+                    <value>By Kulayba LLC</value>
+                </natureOfOwnership>
+            </ownershipNature>
+        </nonDerivativeHolding>
+    </nonDerivativeTable>
+
+    <footnotes>
+        <footnote id="F1">On March 17, 2023, the reporting person filed a Form 4 that mistakenly included in each of the amounts in Column 5 of Table I 250,000 shares underlying a warrant that was previously reported on Table II. The amounts in Column 5 of Table I have been revised to correct the mistake.</footnote>
+        <footnote id="F2">These securities are owned directly by Kulayba, LLC, which is wholly-owned by Morris Bawabeh. Mr. Bawabeh disclaims beneficial ownership of these securities except to the extent of his pecuniary interest therein. This filing shall not be deemed an admission that Mr. Bawabeh is, for purposes of Section 16 of the Securities Exchange Act of 1934 or otherwise, the beneficial owner of any equity securities covered by this filing.</footnote>
+    </footnotes>
+
+    <ownerSignature>
+        <signatureName>/s/Morris Bawabeh</signatureName>
+        <signatureDate>2023-09-20</signatureDate>
+    </ownerSignature>
+
+    <ownerSignature>
+        <signatureName>Kulayba, LLC by /s/Morris Bawabeh, Morris Bawabeh, Authorized Signatory</signatureName>
+        <signatureDate>2023-09-20</signatureDate>
+    </ownerSignature>
+</ownershipDocument>
+</XML>
+</TEXT>
+</DOCUMENT>

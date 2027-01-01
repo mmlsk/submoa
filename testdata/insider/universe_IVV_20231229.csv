@@ -1,0 +1,24 @@
+﻿iShares Core S&P 500 ETF
+Fund Holdings as of,"Dec 29, 2023"
+Inception Date,"May 15, 2000"
+Shares Outstanding,"837,150,000.00"
+Stock,"-"
+Bond,"-"
+Cash,"-"
+Other,"-"
+
+Ticker,Name,Type,Sector,Asset Class,Market Value,Notional Value,Shares,Price,Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date,Notional Weight,Market Weight
+"REG","REGENCY CENTERS REIT CORP","EQUITY","Real Estate","Equity","109,639,537.00","109,639,537.00","1,636,411.00","67.00","United States","NASDAQ","USD","1.00","USD","-","-","-"
+"AAPL","APPLE INC","EQUITY","Information Technology","Equity","28,035,167,193.67","28,035,167,193.67","145,614,539.00","192.53","United States","NASDAQ","USD","1.00","USD","-","-","-"
+"GOOGL","ALPHABET INC CLASS A","EQUITY","Communication","Equity","8,233,943,794.76","8,233,943,794.76","58,944,404.00","139.69","United States","NASDAQ","USD","1.00","USD","-","-","-"
+"GOOG","ALPHABET INC CLASS C","EQUITY","Communication","Equity","6,991,438,789.93","6,991,438,789.93","49,609,301.00","140.93","United States","NASDAQ","USD","1.00","USD","-","-","-"
+"BRKB","BERKSHIRE HATHAWAY INC CLASS B","EQUITY","Financials","Equity","6,463,468,845.24","6,463,468,845.24","18,122,214.00","356.66","United States","NYSE","USD","1.00","USD","-","-","-"
+"ESH4","S&P500 EMINI MAR 24","INDEX","Cash and/or Derivatives","Futures","0.00","1,068,594,000.00","4,434.00","4,820.00","-","Index And Options Market","USD","1.00","USD","-","-","-"
+"XTSLA","BLK CSH FND TREASURY SL AGENCY","STIF","Cash and/or Derivatives","Money Market","670,103,717.09","670,103,717.09","670,103,717.00","1.00","United States","-","USD","1.00","USD","-","-","-"
+"USD","USD CASH","CASH","Cash and/or Derivatives","Cash","350,651,738.19","350,651,738.19","350,651,738.00","100.00","United States","-","USD","1.00","USD","-","-","-"
+"BFB","BROWN FORMAN CORP CLASS B","EQUITY","Consumer Staples","Equity","104,072,458.50","104,072,458.50","1,822,635.00","57.10","United States","NYSE","USD","1.00","USD","-","-","-"
+"SGAFT","CASH COLLATERAL USD SGAFT","COLLATERAL","Cash and/or Derivatives","Cash Collateral and Margins","57,483,000.00","57,483,000.00","57,483,000.00","100.00","United States","-","USD","1.00","USD","Sep 01, 2016","-","-"
+"ETD_USD","ETD USD BALANCE WITH R30382","CASH","Cash and/or Derivatives","Cash","-2,679,020.44","-2,679,020.44","-2,679,020.00","100.00","United States","-","USD","1.00","USD","Jan 01, 2000","-","-"
+
+"The content contained herein is owned or licensed by BlackRock and/or its third-party information providers and is protected by applicable copyrights, trademarks, service marks, and/or other intellectual property rights. Such content is solely for your personal, non-commercial use. Accordingly, you may not copy, distribute, modify, post, frame or deep link this content. You may download material displayed on this Website for your personal use provided you also retain all copyright and other proprietary notices contained on the materials. Modification or use of the materials for any other purpose violates BlackRock's intellectual property rights.
+Holdings subject to change. See www.iShares.com for the most recent funds holdings.

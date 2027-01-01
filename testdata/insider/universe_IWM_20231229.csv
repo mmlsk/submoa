@@ -1,0 +1,34 @@
+﻿iShares Russell 2000 ETF
+Fund Holdings as of,"Dec 29, 2023"
+Inception Date,"May 22, 2000"
+Shares Outstanding,"335,800,000.00"
+Stock,"-"
+Bond,"-"
+Cash,"-"
+Other,"-"
+
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Shares,Price,Location,Exchange,Currency,FX Rate,Market Currency,Accrual Date
+"REG","REGENCY CENTERS REIT CORP","Real Estate","Equity","67.00","0.00","67.00","1.00","67.00","United States","NASDAQ","USD","1.00","USD","-"
+"SMCI","SUPER MICRO COMPUTER INC","Information Technology","Equity","352,010,244.14","0.52","352,010,244.14","1,238,339.00","284.26","United States","NASDAQ","USD","1.00","USD","-"
+"SSD","SIMPSON MANUFACTURING INC","Industrials","Equity","227,191,355.06","0.33","227,191,355.06","1,147,547.00","197.98","United States","NYSE","USD","1.00","USD","-"
+"XTSLA","BLK CSH FND TREASURY SL AGENCY","Cash and/or Derivatives","Money Market","211,204,139.87","0.31","211,204,139.87","211,204,140.00","1.00","United States","-","USD","1.00","USD","-"
+"ELF","ELF BEAUTY INC","Consumer Staples","Equity","207,944,287.04","0.31","207,944,287.04","1,440,656.00","144.34","United States","NYSE","USD","1.00","USD","-"
+"MSTR","MICROSTRATEGY INC CLASS A","Information Technology","Equity","205,885,381.68","0.30","205,885,381.68","325,964.00","631.62","United States","NASDAQ","USD","1.00","USD","-"
+"GHC","GRAHAM HOLDINGS COMPANY CLASS B","Consumer Discretionary","Equity","69,941,752.32","0.10","69,941,752.32","100,416.00","696.52","United States","NYSE","USD","1.00","USD","-"
+"MSFUT","CASH COLLATERAL MSFUT USD","Cash and/or Derivatives","Cash Collateral and Margins","19,318,000.00","0.03","19,318,000.00","19,318,000.00","100.00","United States","-","USD","1.00","USD","Feb 01, 2009"
+"BELFB","BEL FUSE INC CLASS B","Information Technology","Equity","18,777,860.64","0.03","18,777,860.64","281,232.00","66.77","United States","NASDAQ","USD","1.00","USD","-"
+"RUSHB","RUSH ENTERPRISES INC CLASS B","Industrials","Equity","13,021,212.48","0.02","13,021,212.48","245,776.00","52.98","United States","NASDAQ","USD","1.00","USD","-"
+"GEFB","GREIF INC CLASS B","Materials","Equity","8,795,304.42","0.01","8,795,304.42","133,242.00","66.01","United States","NYSE","USD","1.00","USD","-"
+"-","CARTESIAN THERAPEUTICS INC","Health Care","Equity","453,927.24","0.00","453,927.24","2,521,818.00","0.18","United States","NASDAQ","USD","1.00","USD","-"
+"-","NEXPOINT STRATEGIC CASH ACCRUAL","Real Estate","Equity","89,805.60","0.00","89,805.60","748,380.00","0.12","United States","NYSE","USD","1.00","USD","-"
+"CAD","CAD CASH","Cash and/or Derivatives","Cash","0.02","0.00","0.02","0.00","75.84","Canada","-","USD","1.32","CAD","-"
+"P5N994","Petrocorp Inc Escrow","Energy","Equity","0.26","0.00","0.26","26,106.00","0.00","United States","Non-Nms Quotation Service (Nnqs)","USD","1.00","USD","-"
+"-","EMPIRE RESORT ESCROW","Consumer Discretionary","Equity","0.70","0.00","0.70","70,419.00","0.00","United States","NASDAQ","USD","1.00","USD","-"
+"RTYH4","RUSSELL 2000 EMINI CME MAR 24","Cash and/or Derivatives","Futures","0.00","0.00","166,375,625.00","1,625.00","2,047.70","-","Chicago Mercantile Exchange","USD","1.00","USD","-"
+"-","OMNIAB INC $15.00 VESTING Prvt","Health Care","Equity","1.31","0.00","1.31","130,676.00","0.00","United States","NO MARKET (E.G. UNLISTED)","USD","1.00","USD","-"
+"-","OMNIAB INC $12.50 VESTING Prvt","Health Care","Equity","1.31","0.00","1.31","130,676.00","0.00","United States","NO MARKET (E.G. UNLISTED)","USD","1.00","USD","-"
+"MARGIN_USD","FUTURES USD MARGIN BALANCE","Cash and/or Derivatives","Cash Collateral and Margins","-4,619,738.01","-0.01","-4,619,738.01","-4,619,738.00","100.00","United States","-","USD","1.00","USD","Jan 01, 2000"
+"USD","USD CASH","Cash and/or Derivatives","Cash","-26,517,066.66","-0.04","-26,517,066.66","-26,517,067.00","100.00","United States","-","USD","1.00","USD","-"
+
+"The content contained herein is owned or licensed by BlackRock and/or its third-party information providers and is protected by applicable copyrights, trademarks, service marks, and/or other intellectual property rights. Such content is solely for your personal, non-commercial use. Accordingly, you may not copy, distribute, modify, post, frame or deep link this content. You may download material displayed on this Website for your personal use provided you also retain all copyright and other proprietary notices contained on the materials. Modification or use of the materials for any other purpose violates BlackRock's intellectual property rights.
+Holdings subject to change. See www.iShares.com for the most recent funds holdings.

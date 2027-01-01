@@ -14,6 +14,7 @@ docs/live-space.md.
 The other commands are in COMMANDS below. Settings are KEY=VALUE lines
 in live_data/settings.env: NTFY_TOPIC, NTFY_URL or NTFY_TOKEN if
 needed, BACKUP_DIR and BACKUP_BUCKET. Without a topic nothing is sent.
+Set SEC_CONTACT for the separate insider paper ledger (docs/insider.md).
 """
 import argparse
 import contextlib
@@ -36,6 +37,7 @@ import freedom24
 import live_backup
 import live_charts
 import live_forward as lf
+import live_insider
 import live_modules
 import live_page
 import live_paper
@@ -77,6 +79,7 @@ COMMANDS = {
     "restore": "put a copy into an empty data folder: restore COPY",
     "report": "running figures, not a verdict",
     "modules": "each setup on its own: entries and results so far",
+    "insider": "insider buying: filings and paper positions",
     "verdict": "the pass/fail rule, at its fixed looks only",
     "run": "run in this window until Ctrl+C",
     "once": "one scan and one quote pass"}
@@ -158,6 +161,9 @@ class Space:
         self.paper = os.path.join(home, "paper.db")
         self.modules = os.path.join(home, "modules.db")
         self.module_page = os.path.join(home, "modules.json")
+        self.insider = os.path.join(home, "insider.db")
+        self.insider_page = os.path.join(home, "insider.json")
+        self.insider_shown = False
         self.minute_bars_from = live_modules.minute_bars
         self.minutes_paused = None
         self.state = os.path.join(home, "sniper_state.json")
@@ -385,6 +391,29 @@ class Space:
             self.alarm = {"name": name, "due": due.isoformat()}
             if old and old["name"] != name:
                 live_phone.clear_alarm(old["name"])
+
+    def scan_insider(self):
+        """One bounded batch. No live quotes or scanner state involved."""
+        now = self.clock()
+        if not live_insider.outside(now):
+            return
+        try:
+            result = live_insider.step(self.insider, now, VERSION,
+                                       clock=self.clock)
+            for row in result["alerts"]:
+                tell(f"{row['symbol']}: insider buying",
+                     f"{row['buyer']} bought ${row['usd']:,.2f}. "
+                     f"Paper entry at the {row['entry_day']} US open.")
+            if result["errors"]:
+                print("insider:", "; ".join(result["errors"]),
+                      file=sys.stderr, flush=True)
+            if result["did"] or result["errors"] or not self.insider_shown:
+                write_json(self.insider_page, live_insider.page(
+                    self.insider, self.clock(), result))
+                self.insider_shown = True
+        except Exception as exc:
+            print(f"insider: {type(exc).__name__}", file=sys.stderr,
+                  flush=True)
 
     def back_up(self, now):
         """One checked copy after each session. True if one was made."""
@@ -633,6 +662,8 @@ def check(space, port=PORT):
         except Exception as exc:
             return [("problem", f"{type(exc).__name__}: {exc}")] * count
     etf, option = ask(lambda: _quotes(space), 2)
+    sec, scan, audit = ask(lambda: live_insider.health(
+        space.insider_page, space.clock()), 3)
     power = _power()
     return [(name, *answer) for name, answer in (
         ("Price bars (Yahoo)", ask(lambda: _bars(space))[0]),
@@ -640,6 +671,9 @@ def check(space, port=PORT):
         (f"ETF quotes ({space.broker})", etf),
         (f"Option quotes ({space.broker})", option),
         ("Ledger", ask(lambda: _ledger(space))[0]),
+        ("SEC (Form 4)", sec),
+        ("Insider scan", scan),
+        ("Quarterly SEC audit", audit),
         ("Alerts (ntfy)", ask(_alerts)[0]),
         ("Outage alarm (ntfy)", _alarm(space)),
         ("Backup", _copy(space)),
@@ -721,6 +755,7 @@ def run(space, sleep=time.sleep):
         space.keep_alarm(now)
         if not in_hours(now):
             space.back_up(now)
+            space.scan_insider()
         else:
             missed(space, now)
             try:
@@ -919,6 +954,20 @@ def main(argv=None):
         sent = notify("SubMOA alerts work", "This is a test.")
         print("Test sent" if sent else "The test could not be sent")
         return 0 if sent else 1
+    if args.command == "insider":
+        if not os.environ.get("SEC_CONTACT", "").strip():
+            print(live_insider.NOT_SET)
+        if os.path.exists(space.insider):
+            import insider_ledger
+            import insider_verdict
+            data = insider_ledger.read(space.insider)
+            print(insider_ledger.text(data))
+            today = space.clock().astimezone(lf.ET).date()
+            print(insider_verdict.text(insider_verdict.evaluate_data(
+                data, today)))
+        elif os.environ.get("SEC_CONTACT", "").strip():
+            print("No insider scan yet")
+        return 0
     if args.command == "modules":
         if not os.path.exists(space.modules):
             print("No module entries yet", file=sys.stderr)
@@ -944,6 +993,10 @@ def main(argv=None):
             print(json.dumps(result, indent=2, default=str))
             return 1 if result["scan"]["errors"] else 0
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        if not os.environ.get("SEC_CONTACT", "").strip():
+            with contextlib.suppress(OSError):
+                write_json(space.insider_page, {"idle": live_insider.NOT_SET})
+                space.insider_shown = True
         live_page.serve(space, args.port)
         print(f"SubMOA {VERSION}: http://127.0.0.1:{args.port}", flush=True)
         space.look_back()

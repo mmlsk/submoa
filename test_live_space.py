@@ -185,7 +185,11 @@ class TestCheck(Case):
         with mock.patch.object(live_phone, "set_alarm", return_value=True):
             self.space.keep_alarm(self.now)
         self.space.back_up(self.now)
-        self.assertEqual(set(self.states().values()), {"ok"})
+        with mock.patch.dict(os.environ, {"SEC_CONTACT": ""}):
+            states = self.states()
+        for key in ("SEC", "Insider scan", "Quarterly SEC audit"):
+            self.assertEqual(states.pop(key), "unknown")
+        self.assertEqual(set(states.values()), {"ok"})
 
     def test_delayed_options_are_a_problem_only_in_the_session(self):
         self.space.quotes_from = self.quotes(delay=15)
@@ -419,6 +423,17 @@ class TestAfterAnOutage(Case):
 
 
 class TestBackup(Case):
+    def test_insider_database_is_copied_and_restored_when_present(self):
+        with contextlib.closing(lf.sqlite3.connect(
+                self.space.insider)) as conn:
+            conn.execute("CREATE TABLE scans(day)")
+        path = live_backup.save(self.home, self.now, "1")
+        empty = os.path.join(self.copies, "new")
+        live_backup.restore(path, empty)
+        self.assertIn("insider.db", live_backup.listed(path))
+        self.assertEqual(live_backup._counts(os.path.join(
+            empty, "insider.db")), {"scans": 0})
+
     def setUp(self):
         super().setUp()
         self.copies = os.path.join(os.path.dirname(self.home), "copies")
@@ -452,7 +467,7 @@ class TestBackup(Case):
             live_backup.restore(path, self.home)
         empty = os.path.join(self.copies, "new")
         live_backup.restore(path, empty)
-        for name in (*live_backup.FILES, *live_backup.EXTRA):
+        for name in live_backup.listed(path):
             self.assertEqual(
                 live_backup._counts(os.path.join(self.home, name)),
                 live_backup._counts(os.path.join(empty, name)))
@@ -753,12 +768,13 @@ class TestPageData(Case):
         self.assertEqual(len(told["watch"]), len(ls.module_ledger.WATCH))
         listed = live_page.files(self.space)
         self.assertEqual(listed["/modules.json"][0], self.space.module_page)
-        for name in ("/modules.js", "/modules.css"):
+        self.assertEqual(listed["/insider.json"][0], self.space.insider_page)
+        for name in ("/modules.js", "/modules.css", "/insider.js"):
             self.assertTrue(os.path.exists(listed[name][0]))
         with open(listed["/"][0]) as handle:
             page = handle.read()
         for part in ('src="/modules.js"', 'href="/modules.css"',
-                     'id="modules"'):
+                     'id="modules"', 'src="/insider.js"', 'id="insider"'):
             self.assertIn(part, page)
 
     def test_a_page_fault_still_writes_the_running_figures(self):
@@ -835,6 +851,44 @@ class TestPageData(Case):
 
 
 class TestCommands(Case):
+    def test_insider_command_reads_ledger_then_verdict(self):
+        import insider_ledger
+        insider_ledger.connect(self.space.insider).close()
+        with mock.patch.dict(os.environ, {"SEC_CONTACT": "a@example.invalid"}):
+            code, told = self.run_main("insider")
+        self.assertEqual(code, 0)
+        self.assertIn("Insider purchases: 0", told)
+        self.assertIn("COLLECTING", told)
+
+    def test_insider_is_optional(self):
+        with mock.patch.dict(os.environ, {"SEC_CONTACT": ""}):
+            code, told = self.run_main("insider")
+        self.assertEqual(code, 0)
+        self.assertIn("not set up", told)
+        self.assertFalse(os.path.exists(self.space.insider))
+
+    def test_insider_step_and_alert_only_outside_session(self):
+        row = {"symbol": "ABC", "buyer": "Director", "usd": 123456,
+               "entry_day": "2023-04-12"}
+        result = {"did": ["detect"], "alerts": [row], "errors": []}
+        with mock.patch.object(ls.live_insider, "step",
+                               return_value=result) as step, \
+                mock.patch.object(ls.live_insider, "page",
+                                  return_value={"open": [row]}), \
+                mock.patch.object(ls, "tell") as tell:
+            self.now = at(9, 31, day=date(2023, 4, 11))
+            self.space.scan_insider()
+            step.assert_not_called()
+            self.now = at(22, 20, day=date(2023, 4, 11))
+            self.space.scan_insider()
+        self.assertEqual(step.call_args.args[0], self.space.insider)
+        tell.assert_called_once()
+        self.assertIn("ABC", tell.call_args.args[0])
+        self.assertIn("Director bought $123,456.00", tell.call_args.args[1])
+        self.assertIn("2023-04-12", tell.call_args.args[1])
+        with open(self.space.insider_page) as handle:
+            self.assertEqual(json.load(handle), {"open": [row]})
+
     def run_main(self, *argv):
         with contextlib.redirect_stdout(io.StringIO()) as out, \
                 contextlib.redirect_stderr(out):
@@ -891,7 +945,7 @@ class TestCommands(Case):
         code, told = self.run_main("restore", path)
         self.assertEqual((code, "Nothing was restored" in told), (1, True))
         self.assertEqual(self.run_main("restore")[0], 1)
-        for name in (*live_backup.FILES, *live_backup.EXTRA):
+        for name in live_backup.listed(path):
             os.remove(os.path.join(self.home, name))
         code, told = self.run_main("restore", path)
         self.assertEqual((code, "0 signals" in told), (0, True))

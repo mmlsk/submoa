@@ -1,0 +1,24 @@
+{
+ "_note": "Trimmed sample in the source's published format. Content is 2023 development data from the SEC reference (round4 ref2023.json), not a download from this source.",
+ "symbol": "VIR",
+ "data": [
+  {
+   "name": "owner 1661908",
+   "share": 5000,
+   "change": 5000,
+   "filingDate": "2023-01-05",
+   "transactionDate": "2023-01-03",
+   "transactionCode": "P",
+   "transactionPrice": 25.425
+  },
+  {
+   "name": "owner 1661908",
+   "share": 0,
+   "change": -100,
+   "filingDate": "2023-01-05",
+   "transactionDate": "2023-01-03",
+   "transactionCode": "S",
+   "transactionPrice": 25.0
+  }
+ ]
+}

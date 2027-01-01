@@ -1,0 +1,70 @@
+{
+ "_note": "Trimmed sample in the source's published format. Content is 2023 development data from the SEC reference (round4 ref2023.json), not a download from this source.",
+ "total": {
+  "value": 2,
+  "relation": "eq"
+ },
+ "transactions": [
+  {
+   "accessionNo": "0001819493-23-000004",
+   "filedAt": "2023-01-05T16:30:00-05:00",
+   "documentType": "4",
+   "issuer": {
+    "cik": "1819493",
+    "tradingSymbol": "XOS"
+   },
+   "reportingOwner": {
+    "cik": "1559238",
+    "name": "owner 1559238",
+    "relationship": {
+     "isDirector": true,
+     "isOfficer": false
+    }
+   },
+   "nonDerivativeTable": {
+    "transactions": [
+     {
+      "coding": {
+       "code": "P"
+      },
+      "amounts": {
+       "shares": 100000,
+       "pricePerShare": 1.0699035,
+       "acquiredDisposedCode": "A"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "accessionNo": "0001437749-23-000494",
+   "filedAt": "2023-01-05T17:00:00-05:00",
+   "documentType": "4",
+   "issuer": {
+    "cik": "1035234",
+    "tradingSymbol": "HPK"
+   },
+   "reportingOwner": {
+    "cik": "1035234",
+    "name": "owner 1035234",
+    "relationship": {
+     "isTenPercentOwner": true
+    }
+   },
+   "nonDerivativeTable": {
+    "transactions": [
+     {
+      "coding": {
+       "code": "P"
+      },
+      "amounts": {
+       "shares": 200000,
+       "pricePerShare": 14.46929,
+       "acquiredDisposedCode": "A"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,122 @@
+{
+"0": {
+"cik_str": 320193,
+"ticker": "AAPL",
+"title": "Apple Inc."
+},
+"1": {
+"cik_str": 1652044,
+"ticker": "GOOGL",
+"title": "Alphabet Inc."
+},
+"2": {
+"cik_str": 1067983,
+"ticker": "BRK-B",
+"title": "BERKSHIRE HATHAWAY INC"
+},
+"3": {
+"cik_str": 1050446,
+"ticker": "MSTR",
+"title": "Strategy Inc"
+},
+"4": {
+"cik_str": 1375365,
+"ticker": "SMCI",
+"title": "Super Micro Computer, Inc."
+},
+"5": {
+"cik_str": 790051,
+"ticker": "CSL",
+"title": "CARLISLE COMPANIES INC"
+},
+"6": {
+"cik_str": 910606,
+"ticker": "REG",
+"title": "REGENCY CENTERS CORP"
+},
+"7": {
+"cik_str": 14693,
+"ticker": "BF-B",
+"title": "BROWN FORMAN CORP"
+},
+"8": {
+"cik_str": 910521,
+"ticker": "DECK",
+"title": "DECKERS OUTDOOR CORP"
+},
+"9": {
+"cik_str": 1018840,
+"ticker": "ANF",
+"title": "ABERCROMBIE & FITCH CO /DE/"
+},
+"10": {
+"cik_str": 920371,
+"ticker": "SSD",
+"title": "Simpson Manufacturing Co., Inc."
+},
+"11": {
+"cik_str": 1600033,
+"ticker": "ELF",
+"title": "e.l.f. Beauty, Inc."
+},
+"12": {
+"cik_str": 1012019,
+"ticker": "RUSHA",
+"title": "RUSH ENTERPRISES INC TX"
+},
+"13": {
+"cik_str": 104889,
+"ticker": "GHC",
+"title": "Graham Holdings Co"
+},
+"14": {
+"cik_str": 1056288,
+"ticker": "FHI",
+"title": "FEDERATED HERMES, INC."
+},
+"15": {
+"cik_str": 1567683,
+"ticker": "CWEN",
+"title": "Clearway Energy, Inc."
+},
+"16": {
+"cik_str": 43920,
+"ticker": "GEF",
+"title": "GREIF, INC"
+},
+"17": {
+"cik_str": 729580,
+"ticker": "BELFA",
+"title": "BEL FUSE INC /NJ"
+},
+"18": {
+"cik_str": 1336917,
+"ticker": "UAA",
+"title": "Under Armour, Inc."
+},
+"19": {
+"cik_str": 1652044,
+"ticker": "GOOG",
+"title": "Alphabet Inc."
+},
+"20": {
+"cik_str": 1012019,
+"ticker": "RUSHB",
+"title": "RUSH ENTERPRISES INC TX"
+},
+"21": {
+"cik_str": 43920,
+"ticker": "GEF-B",
+"title": "GREIF, INC"
+},
+"22": {
+"cik_str": 729580,
+"ticker": "BELFB",
+"title": "BEL FUSE INC /NJ"
+},
+"23": {
+"cik_str": 1336917,
+"ticker": "UA",
+"title": "Under Armour, Inc."
+}
+}
