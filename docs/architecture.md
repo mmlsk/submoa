@@ -70,7 +70,15 @@ Design principles, in priority order:
 The Pine v6 indicator (`sniper_rebuild.pine`) mirrors the concept for
 TradingView; it is a faithful structural port, not a behavioural clone
 (BOS/MSS persistence, chop gate, volume-profile binning, zone lifetime
-diverge) and is not yet compiler-verified. Python is canonical.
+diverge). The v2.7.0 script compiled and rendered on SPY 5m in
+TradingView. Python is canonical.
+
+The live space exports a chart sidecar through `live_charts.py`.
+The page reuses the completed bars and optional study geometry from
+the scan and module passes. Its signal and module queries use read-only
+connections. The public ETF midpoint cache lives in HTTP workers and
+never flows back to the scanner, paper trades, alerts or test. See
+[the chart data contract](live-space.md#inspect-a-candle).
 
 ## 3. Scan pass workflow (`live_forward.run_once`)
 
@@ -184,7 +192,7 @@ means check the state file timestamp first — Desk ≠ scanner.
 - Early-close after-hours prints → capped at session close.
 - Known open: no Yahoo 429 backoff yet; H completeness for
   late-arriving sessions; unbounded runs/quality table growth;
-  Pine not compiler-verified; BOS/MSS + chop-gate alignment pending
+  Pine/Python BOS/MSS + chop-gate alignment pending
   Mateusz's decision (signal-generation change, never retro-applied).
 
 ## 9. Evidence status (24 Dec close)

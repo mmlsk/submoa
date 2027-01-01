@@ -79,7 +79,7 @@ def _unknown(definition, reason):
     return {"definition": definition, "label": "unknown", "reason": reason}
 
 
-def fires(bars, day=None, minutes=5, five=None, others=()):
+def fires(bars, day=None, minutes=5, five=None, others=(), chart_out=None):
     """Module entries of one session, by default the newest, in order.
 
     `bars` are bars of `minutes`. `five` are the same ETF's 5-minute
@@ -97,9 +97,15 @@ def fires(bars, day=None, minutes=5, five=None, others=()):
     day = bars[-1].ts.date() if day is None else day
     five = bars if minutes == 5 else five
     states = []
+    capture = {"chart_out": {}} if chart_out is not None else {}
     scanner.scan(bars, scanner.Config(
         min_score=99.0, orb_bars=max(1, OPENING_RANGE // minutes)),
-        state_out=states)
+        state_out=states, **capture)
+    if chart_out is not None:
+        # Reuse the completed module scan. This is *not* the throttled
+        # five-minute signal score. Never pass these rows back to it.
+        chart_out.update(entries=[s for s in states if s["ts"][:10] == day.isoformat()],
+                         geometry=capture["chart_out"])
     try:        # a fault here leaves every setup recorded, unlabelled
         if five is None:
             raise ValueError("no 5-minute bars")
@@ -294,7 +300,7 @@ def connect(path):
 
 
 def record(conn, symbol, minutes, bars, now, software="", five=None,
-           others=()):
+           others=(), chart_out=None):
     """Add the newest session's entries not yet in the ledger.
 
     An entry is late when a newer bar of its timeframe already existed,
@@ -304,7 +310,7 @@ def record(conn, symbol, minutes, bars, now, software="", five=None,
     """
     newest, added = bars[-1].ts, 0
     stale = now > newest + timedelta(minutes=minutes + LATE_MINUTES)
-    for fire in fires(bars, None, minutes, five, others):
+    for fire in fires(bars, None, minutes, five, others, chart_out):
         row = flat(fire, symbol)
         late = stale or fire["signal_ts"] != newest.isoformat()
         added += conn.execute(
@@ -343,7 +349,7 @@ def resolve(conn, symbol, minutes, bars):
     return closed
 
 
-def run_pass(path, symbol, frames, now, software="", others=()):
+def run_pass(path, symbol, frames, now, software="", others=(), *, studies_out=None):
     """Record and resolve one symbol: {minutes: bars}, each on its own.
 
     A timeframe that fails is named in `errors` and costs the others
@@ -355,10 +361,13 @@ def run_pass(path, symbol, frames, now, software="", others=()):
             try:
                 if not bars:
                     raise ValueError("no bars")
+                study = {} if studies_out is not None and minutes != 5 else None
                 with conn:
                     told["new"] += record(conn, symbol, minutes, bars, now,
-                                          software, frames.get(5), others)
+                                          software, frames.get(5), others, study)
                     told["closed"] += resolve(conn, symbol, minutes, bars)
+                if study is not None:
+                    studies_out[minutes] = study
             except Exception as exc:
                 told["errors"][minutes] = f"{type(exc).__name__}: {exc}"
         return told

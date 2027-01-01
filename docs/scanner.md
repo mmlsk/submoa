@@ -19,7 +19,7 @@ design choices, not a claim about any commercial product's internals.
 
 | File | What it is |
 |---|---|
-| `sniper_rebuild.pine` | TradingView Pine Script **v6** indicator (overlay; not yet compiler-verified) |
+| `sniper_rebuild.pine` | TradingView Pine Script **v6** indicator, price overlays and a separate study pane |
 | `scanner.py` | Stdlib-only Python implementation of the same core logic + outcome simulation |
 | `live_forward.py` | Free Yahoo 5m forward-test scanner + ledger (182 forward signals at 2026-12-24 close) |
 | `break_retest.py` / `gex_shadow.py` / `retrace_fvg.py` / `cluster_exposure.py` / `pulse_participation.py` | Shadow E/F/G/H/J annotations (annotation only, never block recording) |
@@ -45,8 +45,9 @@ Bullish (CALL) and bearish (PUT) scores are computed every bar close.
 Direction = higher side ("Best Score"); a signal needs score ≥ min-score
 (default **9.0/13** — note 6/13 was a WAIT in the seller's screenshot),
 a ≥ 0.75 edge over the other side, regime filter pass, min-RR pass, and the
-**15-minute throttle** elapsed. Signal engine is **CONFIRMED ONLY** by default
-(bar-close signals; Pine has a toggle, scanner is always confirmed-only).
+**15-minute throttle** elapsed. Signals require a confirmed bar in both
+the current Pine study and the Python scanner. A forming reading is not
+a signal.
 
 | # | Component | Max | Bullish version (bearish mirrored) |
 |---:|---|---:|---|
@@ -64,13 +65,11 @@ a ≥ 0.75 edge over the other side, regime filter pass, min-RR pass, and the
 | 12 | Open Price (OP) | 0.5 | Above today's OP — close of first 1m candle (0.3) + above prior-day OP magnet (0.2) |
 | 13 | HTF/MTF bias | 0.5 | Completed 1H bar bullish (0.25) + completed 15m bar bullish (0.25), close vs EMA20 |
 
-Dashboard (Pine) mirrors the seller's rows: CALL Score x/13, PUT Score x/13,
-Best Score, Structure, Last Sweep (e.g. `BSL @ 612.40`), VWAP bias, HTF bias,
-MTF bias (1H/15m), Liq Pools (BSL n / SSL n), Zones (bull/bear counts),
-SIGNAL ENGINE: CONFIRMED ONLY, Event (WAIT / SIGNAL CALL / TP1 hit / SL hit),
-Active (NONE/CALL/PUT), Throttle (15 min), regime/ADX, then the full
-13-component breakdown. The scanner ledger carries score, components,
-last sweep, and pool counts per signal.
+The Pine dashboard separates the current CALL and PUT readings, RSI,
+MACD histogram, ATR, VWAP and higher-timeframe direction from the last
+plan and its state. **Expand all 13 scores** shows the component pairs.
+The scanner ledger carries score, components, last sweep and pool counts
+per signal.
 
 **Trade plan.** Entry = signal-bar close. Stop = beyond the sweep/structure
 level + 0.1 ATR, clamped to [0.5, 1.6] × ATR. TP1/TP2/TP3 = structural levels
@@ -82,37 +81,51 @@ the previous target; if structure is missing or absurdly far, ATR multiples
 
 **Regime/chop filter.** No signals when ADX < 18 *and* efficiency ratio
 (|net move| ÷ path length, 20 bars) < 0.15 *and* price is within 0.3 ATR of
-VWAP. Chop periods are tinted gray on the chart. (Python scanner uses the
-efficiency-ratio + VWAP-distance part; ADX is Pine-only.)
+VWAP. (Python scanner uses the efficiency-ratio + VWAP-distance part;
+ADX is Pine-only.)
 
 **Non-repainting.** Signals evaluate only on confirmed bar close. Pivots use
 equal left/right length, so a swing is known only `pivotLen` bars after it
-prints and is never acted on early (pivot *labels* are drawn back at the pivot
-bar for readability — that information was not available then). PDH/PDL use the
+prints. The display places swing labels at confirmation. PDH/PDL use the
 standard prior-completed-day `request.security` pattern. VWAP and volume
 profile accumulate causally inside the session.
 
 ## Pine indicator (`sniper_rebuild.pine`)
 
-1. TradingView → Pine Editor → paste the file → **Add to chart**.
-2. Intended for intraday charts (1m–15m) on liquid symbols (SPY/QQQ/SPX-style).
-   Session defaults to 09:30–16:00 America/New_York; opening range 15 min.
-   If you change the session input, the ORB start is parsed from it.
-3. Inputs: min score (/13), min RR, throttle minutes, confirmed-only toggle, chop filter + thresholds, session/ORB,
-   pivot/EMA/RSI/ATR lengths, display toggles and colors.
-4. Dashboard (top-right) shows CALL/PUT/Best scores out of 13, Structure,
-   Last Sweep, VWAP/HTF/MTF bias, Liq Pools, Zones, SIGNAL ENGINE mode,
-   Event, Active plan, Throttle, regime/ADX, and every component.
-5. Alerts: two `alertcondition`s (BUY CALL / BUY PUT, static text) **plus** a
-   dynamic JSON payload via `alert()` for webhooks, e.g.
-   `{"symbol":"SPY","action":"BUY_CALL","score":9.85,"entry":...,"sl":...,"tp1":...,"tp2":...,"tp3":...,"rr_tp1":1.23,"timeframe":"5"}`.
-   Create the alert with condition "Any alert() function call" to receive the
-   JSON, and point it at your webhook URL. TradingView webhooks need a paid
-   plan; the indicator itself does not.
+1. On the live page choose **Pine → Copy Pine v6** or **Download .pine**.
+   In the [Pine Editor](https://www.tradingview.com/support/solutions/43000763320-how-to-work-with-pine-editor/)
+   create a new indicator, replace the entire starter template with the
+   source and choose **Add to chart**. Do not append a second declaration.
+   Saving a private copy requires an available script slot.
+2. Use standard intraday candles, preferably 1m, 5m or 15m, regular hours.
+   The default session is 09:30 to 16:00 New York, with a 15-minute opening
+   range. The chart feed and its delay determine when values update.
+3. In **Settings → Inputs**, choose **Confluence** or one of the 13
+   individual conditions under **Setup**. Confluence enters on a confirmed
+   close. A single condition must cross 80% of its weight on one side
+   only; the bracket uses the next adjacent in-session open and one ATR
+   each way. These are Pine studies, not the live module ledger.
+4. Choose a **Lower pane**: mirrored scores, RSI, MACD histogram, ATR,
+   volume, efficiency, VWAP distance, ADX or the 15m/1h bias. The price
+   chart has separate switches for averages, VWAP and bands, session
+   levels, the approximate profile, structure, sweeps and zones. The
+   Data Window carries other values at the cursor.
+5. Enable **Entry, SL and TP lines** to follow each plan separately. The first
+   confirmed SL or TP1 touch ends a bracket; a tie goes to SL. A regular
+   session close ends remaining plans. TP2 and TP3 are guides, not exits.
+   Hover an entry label for prices. The dashboard includes the latest
+   plan's time (session timezone), state and number of open plans.
+6. Alert conditions are available for confluence CALL or PUT, a component,
+   SL and TP1. The dynamic JSON alert is for confirmed confluence entries.
+   Loading the study does not create a TradingView alert or send an order.
 
-Drawings are capped with cleanup (≤40 zones, ≤60 plan lines; labels/lines/boxes
-also bounded by `max_*_count`). No `strategy.*` calls — it is an indicator, so
-TradingView will not backtest it; use `scanner.py` for outcome simulation.
+The study is an indicator, not a broker or a Strategy Tester backtest.
+Use the Python ledger for recorded outcomes. Pine's ADX gate, BOS/MSS,
+profile, zone lifetime, clocks and entry cutoffs differ from Python. The
+page's **5m signals** and **Paper positions** never come from Pine.
+The study retains up to 40 zones; closed plans are trimmed first, with
+a hard cap of 48 plans. See TradingView's [bar states](https://www.tradingview.com/pine-script-docs/concepts/bar-states/)
+and [visuals](https://www.tradingview.com/pine-script-docs/visuals/overview/).
 
 ## Python scanner (`scanner.py`)
 
@@ -156,15 +169,13 @@ markets. They only prove the pipeline runs and the accounting is consistent.
 
 ## Known limitations
 
-- **Pine not compiler-verified locally.** The script was written carefully
-  against Pine v6 idioms but could not be run through TradingView's compiler
-  in this environment. Most likely friction points if it errors: tuple returns
-  from `f_components`/`f_targets`, `ta.dmi`/`ta.macd` destructuring, global
-  series access inside `f_components`, and `table.new` named arguments. Paste
-  it into the Pine Editor and fix any flagged line — the logic is unaffected.
-- **Free/delayed data.** TradingView free plans and many free feeds delay
-  US equities/options data (often 15 min). Signals, VWAP, and sweeps are only
-  as live as your feed; a delayed chart produces delayed "live" signals.
+- **Pine verification scope.** The v2.7.0 script compiled and displayed
+  its overlays, score pane, dashboard and historical brackets on SPY 5m
+  in TradingView on 2027-01-01. This was outside market hours, not a
+  live-tick or alert-delivery test. It does not establish Python parity.
+- **Feed latency.** A delayed chart produces delayed readings and signals.
+  The independent midpoint preview on the SubMOA page does not change
+  the price feed used by Pine.
 - **Volume profile is an approximation.** Session bars' volume is spread
   uniformly across fixed-width price bins (width = 0.25 × ATR at session open,
   anchored at the open). True profile needs tick or lower-timeframe data;

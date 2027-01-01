@@ -1,6 +1,8 @@
 //@version=6
 // ============================================================================
-// Sniper Rebuild — original confluence-score day-trading indicator
+// SubMOA Live: independent TradingView study, NOT the Python ledger.
+// Use standard, regular-session candles. Indicators update intrabar.
+// Only a confirmed close can start a signal. No orders are submitted.
 // ============================================================================
 // Independent educational prototype inspired by public descriptions of
 // confluence-score indicators (session VWAP, opening-range breakout, market
@@ -21,7 +23,7 @@
 //   x/13, Best Score). A signal fires only if that score is >= Min Score,
 //   beats the other side by >= 0.75, passes the regime/chop filter and the
 //   min risk:reward filter, and the 15-minute throttle has elapsed.
-//   SIGNAL ENGINE: CONFIRMED ONLY by default (bar-close signals).
+//   SIGNAL ENGINE: CONFIRMED ONLY (bar-close signals).
 //   Entry = signal-bar close. Stop = beyond structure/sweep, clamped to
 //   [0.5, 1.6] x ATR. TP1/2/3 = deduplicated structural levels (ORB, PDH/PDL,
 //   POC/VAH/VAL, VWAP bands, swings, zone edges) with ATR-multiple fallback.
@@ -33,53 +35,65 @@
 //   * PDH/PDL use the standard request.security(..., high[1], lookahead_on)
 //     pattern for the *prior* completed day.
 //   * VWAP / volume profile accumulate causally within the session.
-//   Labels for pivots are drawn back at the pivot bar for readability; the
-//   information was not available then, which is exactly why signals never
-//   depend on an unconfirmed pivot.
+//   Pivot labels are placed on the confirmation bar, never backdated.
 //
 // EDUCATIONAL ONLY — not financial advice, no performance claim. Options
 // (calls/puts) can expire worthless; a score is a confluence summary, not a
 // probability. Validate on your own data before risking capital.
 // ============================================================================
 
-indicator("Sniper Rebuild — Confluence Score (educational)", shorttitle="Sniper Rebuild", overlay=true, max_labels_count=500, max_lines_count=500, max_boxes_count=500)
+indicator("SubMOA Live | Signals and risk", shorttitle="SubMOA", overlay=false, max_labels_count=450, max_lines_count=300, max_boxes_count=160, max_bars_back=500)
+
+grpView = "Chart"
+focus = input.string("Confluence", "Setup", options=["Confluence", "Structure", "BOS / MSS", "EMA 9 / 20", "VWAP", "Opening range", "Momentum", "Sweep", "Fair value gap", "Supply / demand", "Volume profile", "Prior high / low", "Open price", "Higher timeframes"], group=grpView, tooltip="A single condition is a separate Pine study. Its first one-sided switch above 80% sets up a next-open entry with one ATR to stop and target. It never enters the SubMOA ledger.", display=display.none)
+pane = input.string("Score", "Lower pane", options=["Score", "RSI", "MACD histogram", "ATR", "Volume", "Efficiency", "VWAP distance", "ADX", "15 min / 1 h bias"], group=grpView, display=display.none)
+showAverages = input.bool(true, "EMA pair", group=grpView, display=display.none)
+showMean = input.bool(true, "Session VWAP", group=grpView, display=display.none)
+showBands = input.bool(false, "VWAP bands", group=grpView, display=display.none)
+showOrb = input.bool(true, "Opening range", group=grpView, display=display.none)
+showPrior = input.bool(false, "Prior high / low", group=grpView, display=display.none)
+showOp = input.bool(false, "Open and previous open", group=grpView, display=display.none)
+showRisk = input.bool(true, "Entry, SL and TP lines", group=grpView, display=display.none)
+historyCount = input.int(6, "Recent plans to keep", minval=1, maxval=24, group=grpView, display=display.none)
+showBreakdown = input.bool(false, "Expand all 13 scores", group=grpView, display=display.none)
+bool componentMode = focus != "Confluence"
+bool supported = timeframe.isminutes and timeframe.multiplier <= 15 and chart.is_standard
 
 // ---------------------------------------------------------------- inputs ---
 grpSig   = "Signal"
-minScore = input.float(9.0, "Min confluence score (0-13)", minval=0.0, maxval=13.0, step=0.25, group=grpSig)
-minRR    = input.float(0.8, "Min RR to TP1", minval=0.1, step=0.1, group=grpSig)
-throttleMins = input.int(15, "Throttle (min minutes between signals)", minval=0, group=grpSig)
-confirmedOnly = input.bool(true, "Confirmed only (bar-close signals)", group=grpSig)
-useChop  = input.bool(true, "Regime/chop filter (ADX + efficiency ratio)", group=grpSig)
-adxThresh = input.float(18.0, "Chop: ADX below", minval=0.0, group=grpSig)
-erThresh  = input.float(0.15, "Chop: efficiency ratio below", minval=0.0, maxval=1.0, step=0.01, group=grpSig)
+minScore = input.float(9.0, "Min confluence score (0-13)", minval=0.0, maxval=13.0, step=0.25, group=grpSig, display=display.none)
+minRR    = input.float(0.8, "Min RR to TP1", minval=0.1, step=0.1, group=grpSig, display=display.none)
+throttleMins = input.int(15, "Throttle (min minutes between signals)", minval=0, group=grpSig, display=display.none)
+useChop  = input.bool(true, "Regime/chop filter (ADX + efficiency ratio)", group=grpSig, display=display.none)
+adxThresh = input.float(18.0, "Chop: ADX below", minval=0.0, group=grpSig, display=display.none)
+erThresh  = input.float(0.15, "Chop: efficiency ratio below", minval=0.0, maxval=1.0, step=0.01, group=grpSig, display=display.none)
 
 grpSess  = "Session / ORB"
-sess     = input.session("0930-1600", "Regular session", group=grpSess)
-tz       = input.string("America/New_York", "Session timezone", group=grpSess)
-orbMins  = input.int(15, "Opening range (minutes)", minval=1, group=grpSess)
+sess     = input.session("0930-1600", "Regular session", group=grpSess, display=display.none)
+tz       = input.string("America/New_York", "Session timezone", group=grpSess, display=display.none)
+orbMins  = input.int(15, "Opening range (minutes)", minval=1, group=grpSess, display=display.none)
 
 grpInd   = "Indicators"
-pivotLen = input.int(3, "Pivot length (left = right, confirmed)", minval=1, group=grpInd)
-emaFastLen = input.int(9, "EMA fast", minval=1, group=grpInd)
-emaSlowLen = input.int(20, "EMA slow (9/20 cross = one condition)", minval=1, group=grpInd)
-rsiLen   = input.int(14, "RSI length", minval=1, group=grpInd)
-atrLen   = input.int(14, "ATR length", minval=1, group=grpInd)
-vpBinsNote = input.bool(true, "Show volume-profile POC/VAH/VAL", group=grpInd)
+pivotLen = input.int(3, "Pivot length (left = right, confirmed)", minval=1, group=grpInd, display=display.none)
+emaFastLen = input.int(9, "EMA fast", minval=1, group=grpInd, display=display.none)
+emaSlowLen = input.int(20, "EMA slow (9/20 cross = one condition)", minval=1, group=grpInd, display=display.none)
+rsiLen   = input.int(14, "RSI length", minval=1, group=grpInd, display=display.none)
+atrLen   = input.int(14, "ATR length", minval=1, group=grpInd, display=display.none)
+vpBinsNote = input.bool(false, "Volume profile POC / VAH / VAL", group=grpInd, display=display.none)
 
 grpVis   = "Display"
-showStruct = input.bool(true, "Structure labels (HH/HL/LH/LL, BOS/MSS)", group=grpVis)
-showZones  = input.bool(true, "FVG + supply/demand zones", group=grpVis)
-showSweeps = input.bool(true, "Liquidity sweep labels (BSL/SSL)", group=grpVis)
-showDash   = input.bool(true, "Dashboard", group=grpVis)
-bullCol = input.color(color.new(#26a69a, 0), "Bullish", group=grpVis)
-bearCol = input.color(color.new(#ef5350, 0), "Bearish", group=grpVis)
+showStruct = input.bool(false, "Structure labels (HH/HL/LH/LL, BOS/MSS)", group=grpVis, display=display.none)
+showZones  = input.bool(false, "FVG + supply/demand zones", group=grpVis, display=display.none)
+showSweeps = input.bool(false, "Liquidity sweep labels (BSL/SSL)", group=grpVis, display=display.none)
+showDash   = input.bool(true, "Dashboard", group=grpVis, display=display.none)
+bullCol = input.color(color.new(#26a69a, 0), "Bullish", group=grpVis, display=display.none)
+bearCol = input.color(color.new(#ef5350, 0), "Bearish", group=grpVis, display=display.none)
+const color referenceCol = #859696
 
 // ------------------------------------------------------------- session -----
-bool inSession = not na(time(timeframe.period, sess, tz))
-var bool prevInSession = false
-bool sessionStart = inSession and not prevInSession
-prevInSession := inSession
+bool inSession = supported and session.ismarket and not na(time(timeframe.period, sess, tz))
+// A regular-hours-only chart has no overnight bar to reset prevInSession.
+bool sessionStart = inSession and (barstate.isfirst or not inSession[1] or time_tradingday != time_tradingday[1])
 
 int minsNow = hour(time, tz) * 60 + minute(time, tz)
 int sessOpenMins = int(str.tonumber(str.substring(sess, 0, 2))) * 60 + int(str.tonumber(str.substring(sess, 2, 4)))
@@ -104,7 +118,7 @@ if sessionStart
     cumV := 0.0
 if inSession
     float tp = hlc3
-    float vol = nz(volume, 1.0)
+    float vol = nz(volume) > 0 ? volume : 1.0
     cumPV += tp * vol
     cumPV2 += tp * tp * vol
     cumV += vol
@@ -141,12 +155,9 @@ if sessionStart
 if inSession and minsNow == sessOpenMins
     opPrice := close
 
-// HTF/MTF bias from COMPLETED 15m and 1H bars only ([1] inside security,
-// lookahead off) so the bias never repaints intrabar.
-float htf15Close = request.security(syminfo.tickerid, "15", close[1])
-float htf15Ema = request.security(syminfo.tickerid, "15", ta.ema(close, 20)[1])
-float htf60Close = request.security(syminfo.tickerid, "60", close[1])
-float htf60Ema = request.security(syminfo.tickerid, "60", ta.ema(close, 20)[1])
+// Offset both series inside the higher interval: never use its forming bar.
+[htf15Close, htf15Ema] = request.security(syminfo.tickerid, "15", [close[1], ta.ema(close, 20)[1]], lookahead=barmerge.lookahead_on)
+[htf60Close, htf60Ema] = request.security(syminfo.tickerid, "60", [close[1], ta.ema(close, 20)[1]], lookahead=barmerge.lookahead_on)
 int bias15 = na(htf15Close) or na(htf15Ema) ? 0 : htf15Close > htf15Ema ? 1 : -1
 int bias60 = na(htf60Close) or na(htf60Ema) ? 0 : htf60Close > htf60Ema ? 1 : -1
 
@@ -239,13 +250,13 @@ var int lastSweepBSLBar = -100000
 if sweepSSL
     lastSweepSSLBar := bar_index
     lastSweepTxt := "SSL @ " + str.tostring(swingLow, format.mintick)
-    if showSweeps
-        label.new(bar_index, low, "SSL sweep", style=label.style_label_up, color=color.new(bullCol, 30), textcolor=color.white, size=size.tiny)
+    if showSweeps and barstate.isconfirmed and inSession
+        label.new(bar_index, low, "SSL", style=label.style_label_up, color=color.new(bullCol, 30), textcolor=color.white, size=size.tiny, force_overlay=true)
 if sweepBSL
     lastSweepBSLBar := bar_index
     lastSweepTxt := "BSL @ " + str.tostring(swingHigh, format.mintick)
-    if showSweeps
-        label.new(bar_index, high, "BSL sweep", style=label.style_label_down, color=color.new(bearCol, 30), textcolor=color.white, size=size.tiny)
+    if showSweeps and barstate.isconfirmed and inSession
+        label.new(bar_index, high, "BSL", style=label.style_label_down, color=color.new(bearCol, 30), textcolor=color.white, size=size.tiny, force_overlay=true)
 bool recentSSL = bar_index - lastSweepSSLBar <= 3
 bool recentBSL = bar_index - lastSweepBSLBar <= 3
 
@@ -258,8 +269,8 @@ bool ll = false
 if not na(ph)
     hh := not na(swingHigh) and ph > swingHigh
     lh := not na(swingHigh) and ph < swingHigh
-    if showStruct and (hh or lh)
-        label.new(bar_index - pivotLen, ph, hh ? "HH" : "LH", style=label.style_label_down, color=color.new(color.gray, 40), textcolor=color.white, size=size.tiny)
+    if showStruct and (hh or lh) and barstate.isconfirmed and inSession
+        label.new(bar_index, ph, hh ? "HH" : "LH", style=label.style_label_down, color=color.new(color.gray, 40), textcolor=color.white, size=size.tiny, force_overlay=true)
     prevSwingHigh := swingHigh
     swingHigh := ph
     array.push(swingHighsArr, ph)
@@ -268,8 +279,8 @@ if not na(ph)
 if not na(pl)
     hl := not na(swingLow) and pl > swingLow
     ll := not na(swingLow) and pl < swingLow
-    if showStruct and (hl or ll)
-        label.new(bar_index - pivotLen, pl, hl ? "HL" : "LL", style=label.style_label_up, color=color.new(color.gray, 40), textcolor=color.white, size=size.tiny)
+    if showStruct and (hl or ll) and barstate.isconfirmed and inSession
+        label.new(bar_index, pl, hl ? "HL" : "LL", style=label.style_label_up, color=color.new(color.gray, 40), textcolor=color.white, size=size.tiny, force_overlay=true)
     prevSwingLow := swingLow
     swingLow := pl
     array.push(swingLowsArr, pl)
@@ -285,8 +296,8 @@ if stateHH and stateHL
 if stateLH and stateLL
     structTrend := -1
 
-bool bosUp = not na(swingHigh) and ta.crossover(close, swingHigh)
-bool bosDn = not na(swingLow) and ta.crossunder(close, swingLow)
+bool bosUp = ta.crossover(close, swingHigh)
+bool bosDn = ta.crossunder(close, swingLow)
 if bosUp
     lastBosUpBar := bar_index
 if bosDn
@@ -302,10 +313,10 @@ if array.size(swingLowsArr) > 0
     for i = 0 to array.size(swingLowsArr) - 1
         if array.get(swingLowsArr, i) < close
             liqSsl += 1
-if showStruct and bosUp
-    label.new(bar_index, swingHigh, structTrend == -1 ? "MSS" : "BOS", style=label.style_label_down, color=color.new(bullCol, 20), textcolor=color.white, size=size.tiny)
-if showStruct and bosDn
-    label.new(bar_index, swingLow, structTrend == 1 ? "MSS" : "BOS", style=label.style_label_up, color=color.new(bearCol, 20), textcolor=color.white, size=size.tiny)
+if showStruct and bosUp and barstate.isconfirmed and inSession
+    label.new(bar_index, swingHigh, structTrend == -1 ? "MSS" : "BOS", style=label.style_label_down, color=color.new(bullCol, 20), textcolor=color.white, size=size.tiny, force_overlay=true)
+if showStruct and bosDn and barstate.isconfirmed and inSession
+    label.new(bar_index, swingLow, structTrend == 1 ? "MSS" : "BOS", style=label.style_label_up, color=color.new(bearCol, 20), textcolor=color.white, size=size.tiny, force_overlay=true)
 
 // ------------------------------------------------------- FVG + S/D zones ---
 // kind: 1 bullish FVG, -1 bearish FVG, 2 demand, -2 supply.
@@ -316,7 +327,7 @@ var array<int> zoneKind = array.new_int()
 
 f_addZone(int kind, float top, float bot) =>
     color zc = kind > 0 ? bullCol : bearCol
-    box bx = box.new(bar_index - 2, top, bar_index, bot, border_color=color.new(zc, showZones ? 60 : 100), bgcolor=color.new(zc, showZones ? 88 : 100))
+    box bx = box.new(bar_index, top, bar_index + 1, bot, border_color=color.new(zc, showZones ? 60 : 100), bgcolor=color.new(zc, showZones ? 88 : 100), text=showZones ? (math.abs(kind) == 1 ? "FVG" : kind == 2 ? "Demand" : "Supply") : "", text_size=size.tiny, text_color=color.new(zc, 10), force_overlay=true)
     array.push(zoneBoxes, bx)
     array.push(zoneTop, top)
     array.push(zoneBot, bot)
@@ -326,6 +337,7 @@ f_addZone(int kind, float top, float bot) =>
         array.shift(zoneTop)
         array.shift(zoneBot)
         array.shift(zoneKind)
+    bx
 
 bool bullFvg = low > high[2]
 bool bearFvg = high < low[2]
@@ -343,7 +355,7 @@ if not na(atrVal) and atrVal > 0 and body < -1.0 * atrVal
 // Mitigation + right-edge extension. FVG mitigated when price trades fully
 // through it; S/D mitigated on a close through the far edge.
 if array.size(zoneBoxes) > 0
-    for i = array.size(zoneBoxes) - 1 to 0 by -1
+    for i = array.size(zoneBoxes) - 1 to 0
         int kind = array.get(zoneKind, i)
         float top = array.get(zoneTop, i)
         float bot = array.get(zoneBot, i)
@@ -355,12 +367,14 @@ if array.size(zoneBoxes) > 0
             array.remove(zoneBot, i)
             array.remove(zoneKind, i)
         else
-            box.set_right(array.get(zoneBoxes, i), bar_index)
+            box.set_right(array.get(zoneBoxes, i), bar_index + 1)
 
 // ------------------------------------------------------------ scoring ------
 // 13 named components, maxima sum to 13. Returns
 // [total, structure, bosMss, emaCross, vwap, orb, momentumFlip, liqSweep,
 //  fvg, supplyDemand, volProfile, pdhPdl, openPrice, htfMtf]
+bool rsiUp = ta.crossover(rsiVal, 50)
+bool rsiDown = ta.crossunder(rsiVal, 50)
 f_components(int sign) =>
     bool bothAlign = sign > 0 ? stateHH and stateHL : stateLH and stateLL
     bool oneAlign = sign > 0 ? stateHH or stateHL : stateLH or stateLL
@@ -391,7 +405,7 @@ f_components(int sign) =>
         cMom += 0.4
     if sign * (macdHist - macdHist[1]) > 0
         cMom += 0.3
-    bool flip = (sign * macdHist > 0 and sign * macdHist[1] <= 0) or (sign > 0 ? ta.crossover(rsiVal, 50) : ta.crossunder(rsiVal, 50))
+    bool flip = (sign * macdHist > 0 and sign * macdHist[1] <= 0) or (sign > 0 ? rsiUp : rsiDown)
     if flip
         cMom += 0.3
     cMom := math.min(cMom, 1.5)
@@ -513,171 +527,236 @@ f_stop(float entry, int sign, float structLvl, float atr) =>
     dist := math.min(math.max(dist, 0.5 * atr), 1.6 * atr)
     entry - sign * dist
 
-// -------------------------------------------------------------- signals ----
+// ---- Confirmed setups. These calculations are local to TradingView. ----
 bool choppy = nz(adxVal, 0.0) < adxThresh and effRatio < erThresh and vwapDistAtr < 0.30
 var int lastSignalTime = na
-bool scoreOk = score >= minScore and math.abs(bullScore - bearScore) >= 0.75
 bool regimeOk = not useChop or not choppy
-bool throttleOk = na(lastSignalTime) or time - lastSignalTime >= throttleMins * 60 * 1000
-bool confirmOk = not confirmedOnly or barstate.isconfirmed
-bool signalRaw = confirmOk and inSession and orbDone and scoreOk and regimeOk and throttleOk and not na(atrVal) and atrVal > 0
+bool throttleOk = na(lastSignalTime) or time - lastSignalTime >= throttleMins * 60000
+bool ready = barstate.isconfirmed and inSession and orbDone and regimeOk and not na(atrVal) and atrVal > 0
+bool fullSignal = not componentMode and ready and throttleOk and score >= minScore and math.abs(bullScore - bearScore) >= 0.75
+bool lastRegular = session.islastbar_regular
+// A series color adds a second plot count. Keep guides on a fixed palette.
+color ink = chart.fg_color
+color steel = #7fa6c9
+color gold = #f7c325
+color paper = #191a17
+color chalk = #eeeeea
+color quiet = #b6b6af
 
-// Active plan / Event tracking for the dashboard (SL checked before TP1).
-var int activeDir = 0
-var float activeSL = na
-var float activeTP1 = na
-var string eventTxt = "WAIT"
-if activeDir != 0 and barstate.isconfirmed
-    bool hitSL = activeDir > 0 ? low <= activeSL : high >= activeSL
-    bool hitTP = activeDir > 0 ? high >= activeTP1 : low <= activeTP1
-    if hitSL
-        eventTxt := "SL hit"
-        activeDir := 0
-    else if hitTP
-        eventTxt := "TP1 hit"
-        activeDir := 0
+var names = array.from("Structure", "BOS / MSS", "EMA 9 / 20", "VWAP", "Opening range", "Momentum", "Sweep", "Fair value gap", "Supply / demand", "Volume profile", "Prior high / low", "Open price", "Higher timeframes")
+var caps = array.from(1.5, 1.0, 0.5, 1.5, 1.0, 1.5, 1.5, 1.0, 1.0, 0.75, 0.75, 0.5, 0.5)
+var int choice = math.max(0, array.indexof(names, focus))
+calls = array.from(bStruct, bBos, bEma, bVwap, bOrb, bMom, bLiq, bFvg, bSd, bVp, bPd, bOp, bHtf)
+puts = array.from(sStruct, sBos, sEma, sVwap, sOrb, sMom, sLiq, sFvg, sSd, sVp, sPd, sOp, sHtf)
+float cValue = array.get(calls, choice)
+float pValue = array.get(puts, choice)
+float level = componentMode ? 0.8 * array.get(caps, choice) : minScore
+var float prevCall = na
+var float prevPut = na
+if sessionStart
+    prevCall := na
+    prevPut := na
+bool setupUp = componentMode and ready and not lastRegular and cValue >= level and pValue < level and prevCall < level
+bool setupDown = componentMode and ready and not lastRegular and pValue >= level and cValue < level and prevPut < level
+if ready
+    prevCall := cValue
+    prevPut := pValue
 
-var array<line> planLines = array.new_line()
+f_price(float v) =>
+    na(v) ? "-" : str.tostring(v, format.mintick)
+
+f_number(float v) =>
+    na(v) ? "-" : str.tostring(v, "0.00")
+
+// Each plan owns its lines. A newer signal never moves an older stop.
+type Bracket
+    int born
+    int opened
+    int side
+    float entry
+    float sl
+    float t1
+    float t2
+    float t3
+    bool module
+    array<line> rails
+    label tag
+    label finish
+    string state
+    int done
+
+f_new(int side, float entry, float stop, float t1, float t2, float t3, bool single) =>
+    array<line> rails = array.new_line()
+    string direction = side == 1 ? "CALL" : "PUT"
+    string caption = direction + (single ? " / " + focus : "  " + f_number(score))
+    string tip = caption + "\nEntry " + f_price(entry) + "\nSL " + f_price(stop) + "\nTP1 " + f_price(t1)
+    if not single
+        tip += "\nTP2 " + f_price(t2) + "\nTP3 " + f_price(t3) + "\nTP2 and TP3 are references only."
+    label tag = label.new(bar_index, side == 1 ? low : high, caption, style=side == 1 ? label.style_label_up : label.style_label_down, color=single ? color.new(ink, 10) : gold, textcolor=single ? chart.bg_color : paper, size=size.tiny, tooltip=tip, force_overlay=true)
+    if showRisk
+        for [i, price] in array.from(entry, stop, t1, t2, t3)
+            if not na(price)
+                color col = i == 0 ? ink : i == 1 ? bearCol : i == 2 ? bullCol : color.new(bullCol, 35)
+                array.push(rails, line.new(bar_index, price, bar_index + 1, price, color=col, width=i == 1 or i == 2 ? 2 : 1, style=i > 2 ? line.style_dotted : i == 0 ? line.style_dashed : line.style_solid, force_overlay=true))
+    Bracket.new(bar_index, single ? time : time_close, side, entry, stop, t1, t2, t3, single, rails, tag, na, "Open", na)
+
+var array<Bracket> plans = array.new<Bracket>()
+// A condition fires on a confirmed bar. Its bracket starts on the NEXT
+// open only, on the same session and without skipping a missing slot.
+bool singleEntry = (setupUp[1] or setupDown[1]) and time == time_close[1] and inSession and not sessionStart
+if singleEntry
+    int side = setupUp[1] ? 1 : -1
+    array.push(plans, f_new(side, open, open - side * atrVal[1], open + side * atrVal[1], na, na, true))
+
+bool stopped = false
+bool targeted = false
+int activeCount = 0
+for p in plans
+    if na(p.done)
+        bool prior = sessionStart and p.born < bar_index
+        bool canTest = inSession and not prior and (bar_index > p.born or p.module)
+        bool hitSL = canTest and (p.side == 1 ? low <= p.sl : high >= p.sl)
+        bool hitTP = canTest and (p.side == 1 ? high >= p.t1 : low <= p.t1)
+        bool ended = prior or (barstate.isconfirmed and (hitSL or hitTP or lastRegular))
+        int endBar = prior ? bar_index - 1 : bar_index
+        if ended
+            p.done := endBar
+            p.state := hitSL ? "SL" : hitTP ? "TP1" : "Close"
+            stopped := stopped or hitSL
+            targeted := targeted or (hitTP and not hitSL)
+            float at = hitSL ? p.sl : hitTP ? p.t1 : prior ? close[1] : close
+            p.finish := label.new(endBar, at, p.state, style=label.style_label_left, color=hitSL ? bearCol : hitTP ? bullCol : color.gray, size=size.tiny, textcolor=color.white, tooltip="Level touched on a confirmed bar, not an execution.", force_overlay=true)
+        else
+            activeCount += 1
+        for rail in p.rails
+            line.set_x2(rail, math.max(p.born + 1, ended ? endBar : bar_index + 1))
+
 bool buyCall = false
 bool buyPut = false
-if signalRaw
+if fullSignal and not lastRegular
     float entry = close
-    float structStop = dirSign > 0 ? (sweepSSL ? low : swingLow) : (sweepBSL ? high : swingHigh)
-    float stop = f_stop(entry, dirSign, structStop, atrVal)
+    float anchor = dirSign > 0 ? (sweepSSL ? low : swingLow) : (sweepBSL ? high : swingHigh)
+    float stop = f_stop(entry, dirSign, anchor, atrVal)
     float risk = math.abs(entry - stop)
     array<float> levels = array.from(orbHigh, orbLow, pdh, pdl, opPrice, priorOpPrice, poc, vah, val, vwapUpper, vwapLower, swingHigh, prevSwingHigh, swingLow, prevSwingLow)
-    if array.size(zoneTop) > 0
-        for i = 0 to array.size(zoneTop) - 1
-            array.push(levels, array.get(zoneTop, i))
-            array.push(levels, array.get(zoneBot, i))
+    for i = 0 to (array.size(zoneTop) == 0 ? na : array.size(zoneTop) - 1)
+        array.push(levels, array.get(zoneTop, i))
+        array.push(levels, array.get(zoneBot, i))
     [tp1, tp2, tp3] = f_targets(entry, dirSign, levels, atrVal, risk)
     float rr1 = risk > 0 ? math.abs(tp1 - entry) / risk : 0.0
     if rr1 >= minRR
         lastSignalTime := time
-        activeDir := dirSign
-        activeSL := stop
-        activeTP1 := tp1
-        eventTxt := dirSign > 0 ? "SIGNAL CALL" : "SIGNAL PUT"
         buyCall := dirSign > 0
         buyPut := dirSign < 0
-        string dirTxt = dirSign > 0 ? "BUY CALL" : "BUY PUT"
-        color sigCol = dirSign > 0 ? bullCol : bearCol
-        string txt = dirTxt + "\nScore " + str.tostring(score, "#.#") + "/13" + "\nEntry " + str.tostring(entry, format.mintick) + "\nSL " + str.tostring(stop, format.mintick) + "\nTP1 " + str.tostring(tp1, format.mintick) + "\nTP2 " + str.tostring(tp2, format.mintick) + "\nTP3 " + str.tostring(tp3, format.mintick) + "\nRR " + str.tostring(rr1, "#.##") + "R"
-        label.new(bar_index, dirSign > 0 ? low : high, txt, style=dirSign > 0 ? label.style_label_up : label.style_label_down, color=sigCol, textcolor=color.white, size=size.small, textalign=text.align_left)
-        // Plan lines (entry/SL/TPs projected 20 bars), capped with cleanup.
-        array.push(planLines, line.new(bar_index, entry, bar_index + 20, entry, color=color.new(sigCol, 0), style=line.style_solid))
-        array.push(planLines, line.new(bar_index, stop, bar_index + 20, stop, color=color.new(color.red, 0), style=line.style_dashed))
-        array.push(planLines, line.new(bar_index, tp1, bar_index + 20, tp1, color=color.new(sigCol, 30), style=line.style_dashed))
-        array.push(planLines, line.new(bar_index, tp2, bar_index + 20, tp2, color=color.new(sigCol, 50), style=line.style_dashed))
-        array.push(planLines, line.new(bar_index, tp3, bar_index + 20, tp3, color=color.new(sigCol, 70), style=line.style_dashed))
-        while array.size(planLines) > 60
-            line.delete(array.shift(planLines))
-        // JSON webhook payload (TradingView alert -> your webhook URL).
-        string json = "{\"symbol\":\"" + syminfo.ticker + "\",\"action\":\"" + (dirSign > 0 ? "BUY_CALL" : "BUY_PUT") + "\",\"score\":" + str.tostring(score, "#.##") + ",\"entry\":" + str.tostring(entry, format.mintick) + ",\"sl\":" + str.tostring(stop, format.mintick) + ",\"tp1\":" + str.tostring(tp1, format.mintick) + ",\"tp2\":" + str.tostring(tp2, format.mintick) + ",\"tp3\":" + str.tostring(tp3, format.mintick) + ",\"rr_tp1\":" + str.tostring(rr1, "#.##") + ",\"timeframe\":\"" + timeframe.period + "\"}"
-        alert(json, alert.freq_once_per_bar_close)
+        activeCount += 1
+        array.push(plans, f_new(dirSign, entry, stop, tp1, tp2, tp3, false))
+        string msg = "{\"source\":\"SubMOA Pine\",\"symbol\":\"" + syminfo.ticker + "\",\"action\":\"" + (buyCall ? "BUY_CALL" : "BUY_PUT") + "\",\"score\":" + f_number(score) + ",\"entry\":" + f_price(entry) + ",\"sl\":" + f_price(stop) + ",\"tp1\":" + f_price(tp1) + ",\"tp2\":" + f_price(tp2) + ",\"tp3\":" + f_price(tp3) + ",\"rr_tp1\":" + f_number(rr1) + ",\"timeframe\":\"" + timeframe.period + "\",\"close_time\":" + str.tostring(time_close) + "}"
+        alert(msg, alert.freq_once_per_bar_close)
 
-alertcondition(buyCall, title="Sniper Rebuild BUY CALL", message="BUY CALL signal (see chart label for score/entry/SL/TP). Educational only.")
-alertcondition(buyPut, title="Sniper Rebuild BUY PUT", message="BUY PUT signal (see chart label for score/entry/SL/TP). Educational only.")
+// Trim closed plans first. Do not discard an active plan to make room
+// for a historical one. Hard cap also bounds drawing use on long runs.
+while array.size(plans) > historyCount
+    int removeAt = na
+    for [i, p] in plans
+        if not na(p.done) and i < array.size(plans) - 1
+            removeAt := i
+            break
+    if na(removeAt) and array.size(plans) <= 48
+        break
+    Bracket old = array.remove(plans, nz(removeAt, 0))
+    for rail in old.rails
+        line.delete(rail)
+    label.delete(old.tag)
+    label.delete(old.finish)
 
-// ---------------------------------------------------------------- plots ----
-plot(emaFast, "EMA fast", color=color.new(color.blue, 20))
-plot(emaSlow, "EMA slow", color=color.new(color.orange, 20))
-pVwap = plot(inSession ? vwapVal : na, "Session VWAP", color=color.new(color.purple, 0), linewidth=2)
-pVwapUp = plot(inSession ? vwapUpper : na, "VWAP +1sd", color=color.new(color.purple, 60))
-pVwapLo = plot(inSession ? vwapLower : na, "VWAP -1sd", color=color.new(color.purple, 60))
-fill(pVwapUp, pVwapLo, color=color.new(color.purple, 92), title="VWAP band")
-plot(orbDone ? orbHigh : na, "ORB high", color=color.new(color.teal, 30), style=plot.style_stepline)
-plot(orbDone ? orbLow : na, "ORB low", color=color.new(color.teal, 30), style=plot.style_stepline)
-plot(vpBinsNote and inSession ? poc : na, "VP POC", color=color.new(color.yellow, 10), style=plot.style_stepline, linewidth=2)
-plot(vpBinsNote and inSession ? vah : na, "VP VAH", color=color.new(color.yellow, 60), style=plot.style_stepline)
-plot(vpBinsNote and inSession ? val : na, "VP VAL", color=color.new(color.yellow, 60), style=plot.style_stepline)
-plot(inSession ? opPrice : na, "OP (open price)", color=color.new(color.fuchsia, 20), style=plot.style_stepline)
-plot(priorOpPrice, "Prior OP", color=color.new(color.fuchsia, 60), style=plot.style_stepline)
-plot(pdh, "PDH", color=color.new(color.gray, 30), style=plot.style_stepline)
-plot(pdl, "PDL", color=color.new(color.gray, 30), style=plot.style_stepline)
-bgcolor(useChop and choppy and inSession ? color.new(color.gray, 92) : na, title="Chop regime")
+alertcondition(buyCall, "SubMOA CALL", "Confirmed CALL on {{ticker}} {{interval}}")
+alertcondition(buyPut, "SubMOA PUT", "Confirmed PUT on {{ticker}} {{interval}}")
+alertcondition(setupUp or setupDown, "SubMOA component", "Condition confirmed on {{ticker}}. Entry at next regular open if adjacent.")
+alertcondition(stopped, "SubMOA SL", "Confirmed stop touch on {{ticker}}")
+alertcondition(targeted, "SubMOA TP1", "Confirmed first target touch on {{ticker}}")
 
-// ------------------------------------------------------------ dashboard ----
-// Seller-style rows (CALL/PUT/Best score, Structure, Last Sweep, VWAP bias,
-// HTF bias, Liq Pools, Zones, SIGNAL ENGINE, MTF, Event, Active, Throttle)
-// plus the full 13-component breakdown for the leading direction.
-var table dash = table.new(position.top_right, 2, 32, bgcolor=color.new(color.black, 15), border_width=1)
-if showDash and barstate.islast
-    color dirCol = bullDir ? bullCol : bearCol
-    int bullZones = 0
-    int bearZones = 0
-    if array.size(zoneKind) > 0
-        for i = 0 to array.size(zoneKind) - 1
-            if array.get(zoneKind, i) > 0
-                bullZones += 1
-            else
-                bearZones += 1
-    string structTxt = stateHH and stateHL ? "HH/HL bullish" : stateLH and stateLL ? "LH/LL bearish" : "mixed"
-    string vwapBiasTxt = na(vwapVal) ? "n/a" : close > vwapVal ? "Above VWAP" : "Below VWAP"
-    string htfTxt = bias60 > 0 ? "Bullish" : bias60 < 0 ? "Bearish" : "n/a"
-    string mtfTxt = "1H " + (bias60 > 0 ? "UP" : bias60 < 0 ? "DN" : "-") + " / 15m " + (bias15 > 0 ? "UP" : bias15 < 0 ? "DN" : "-")
-    string activeTxt = activeDir > 0 ? "CALL" : activeDir < 0 ? "PUT" : "NONE"
-    table.cell(dash, 0, 0, "CALL Score", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 0, str.tostring(bullScore, "#.#") + " / 13", text_color=color.white, bgcolor=color.new(bullCol, bullDir ? 0 : 60), text_size=size.small)
-    table.cell(dash, 0, 1, "PUT Score", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 1, str.tostring(bearScore, "#.#") + " / 13", text_color=color.white, bgcolor=color.new(bearCol, bullDir ? 60 : 0), text_size=size.small)
-    table.cell(dash, 0, 2, "Best Score", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 2, str.tostring(score, "#.#") + " (" + (bullDir ? "CALL" : "PUT") + ")", text_color=color.white, bgcolor=score >= minScore ? dirCol : color.new(color.gray, 30), text_size=size.small)
-    table.cell(dash, 0, 3, "Structure", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 3, structTxt, text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 4, "Last Sweep", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 4, lastSweepTxt, text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 5, "VWAP bias", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 5, vwapBiasTxt, text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 6, "HTF bias", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 6, htfTxt, text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 7, "MTF bias", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 7, mtfTxt, text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 8, "Liq Pools", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 8, "BSL " + str.tostring(liqBsl) + " / SSL " + str.tostring(liqSsl), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 9, "Zones", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 9, "Bull " + str.tostring(bullZones) + " / Bear " + str.tostring(bearZones), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 10, "SIGNAL ENGINE", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 10, confirmedOnly ? "CONFIRMED ONLY" : "LIVE (repaint risk)", text_color=color.white, bgcolor=confirmedOnly ? color.new(dirCol, 40) : color.new(color.orange, 20), text_size=size.small)
-    table.cell(dash, 0, 11, "Event", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 11, eventTxt, text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 12, "Active", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 12, activeTxt, text_color=color.white, bgcolor=activeDir != 0 ? dirCol : color.new(color.gray, 30), text_size=size.small)
-    table.cell(dash, 0, 13, "Throttle", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 13, str.tostring(throttleMins) + " min", text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 14, "Regime", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 14, choppy ? "CHOP (filtered)" : "trending/ok", text_color=color.white, bgcolor=choppy ? color.new(color.gray, 30) : color.new(dirCol, 40), text_size=size.small)
-    table.cell(dash, 0, 15, "ADX / ER", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 15, str.tostring(nz(adxVal), "#.#") + " / " + str.tostring(effRatio, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 16, "--- components ---", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 16, bullDir ? "CALL" : "PUT", text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 17, "Structure /1.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 17, str.tostring(bullDir ? bStruct : sStruct, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 18, "BOS/MSS /1", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 18, str.tostring(bullDir ? bBos : sBos, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 19, "EMA 9/20 /0.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 19, str.tostring(bullDir ? bEma : sEma, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 20, "VWAP /1.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 20, str.tostring(bullDir ? bVwap : sVwap, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 21, "ORB /1", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 21, str.tostring(bullDir ? bOrb : sOrb, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 22, "Momentum flip /1.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 22, str.tostring(bullDir ? bMom : sMom, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 23, "Liq sweep /1.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 23, str.tostring(bullDir ? bLiq : sLiq, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 24, "FVG /1", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 24, str.tostring(bullDir ? bFvg : sFvg, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 25, "Supply/demand /1", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 25, str.tostring(bullDir ? bSd : sSd, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 26, "Vol profile /0.75", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 26, str.tostring(bullDir ? bVp : sVp, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 27, "PDH/PDL /0.75", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 27, str.tostring(bullDir ? bPd : sPd, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 28, "Open Price /0.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 28, str.tostring(bullDir ? bOp : sOp, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 29, "HTF/MTF /0.5", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 29, str.tostring(bullDir ? bHtf : sHtf, "#.##"), text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 30, "Min score", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 30, str.tostring(minScore, "#.#") + " / 13", text_color=color.white, text_size=size.small)
-    table.cell(dash, 0, 31, "OP / Prior OP", text_color=color.white, text_size=size.small)
-    table.cell(dash, 1, 31, str.tostring(opPrice, format.mintick) + " / " + str.tostring(priorOpPrice, format.mintick), text_color=color.white, text_size=size.small)
+// ---- Price pane. No unconfirmed entry, no invented candle. ----
+plot(showAverages and inSession ? emaFast : na, "EMA fast", color=ink, display=display.all - display.status_line, force_overlay=true)
+plot(showAverages and inSession ? emaSlow : na, "EMA slow", color=color.new(ink, 48), linewidth=2, display=display.all - display.status_line, force_overlay=true)
+plot(showMean and inSession ? vwapVal : na, "Session VWAP", color=steel, linewidth=2, display=display.all - display.status_line, force_overlay=true)
+pVwapUp = plot(showBands and inSession ? vwapUpper : na, "VWAP upper", color=color.new(steel, 45), force_overlay=true)
+pVwapLo = plot(showBands and inSession ? vwapLower : na, "VWAP lower", color=color.new(steel, 45), force_overlay=true)
+fill(pVwapUp, pVwapLo, color=color.new(steel, 92), title="VWAP band")
+plot(showOrb and orbDone ? orbHigh : na, "ORB high", color=color.new(referenceCol, 45), style=plot.style_linebr, display=display.all - display.status_line, force_overlay=true)
+plot(showOrb and orbDone ? orbLow : na, "ORB low", color=color.new(referenceCol, 45), style=plot.style_linebr, display=display.all - display.status_line, force_overlay=true)
+plot(vpBinsNote and inSession ? poc : na, "POC", color=referenceCol, style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+plot(vpBinsNote and inSession ? vah : na, "VAH", color=color.new(referenceCol, 45), style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+plot(vpBinsNote and inSession ? val : na, "VAL", color=color.new(referenceCol, 45), style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+plot(showOp and inSession ? opPrice : na, "First close", color=color.new(referenceCol, 40), style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+plot(showOp and inSession ? priorOpPrice : na, "Prior first close", color=color.new(referenceCol, 65), style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+plot(showPrior and inSession ? pdh : na, "PDH", color=color.new(referenceCol, 35), style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+plot(showPrior and inSession ? pdl : na, "PDL", color=color.new(referenceCol, 35), style=plot.style_stepline, display=display.all - display.status_line, force_overlay=true)
+
+// One user-selected study, with the other values in the Data Window.
+bool valuesOn = inSession and pane == "Score" and orbDone and regimeOk
+float callBar = componentMode ? cValue : bullScore
+float putBar = componentMode ? pValue : bearScore
+plot(valuesOn ? callBar : na, "Call", style=plot.style_columns, color=buyCall or setupUp ? gold : color.new(ink, 15))
+plot(valuesOn ? -putBar : na, "Put (down)", style=plot.style_columns, color=buyPut or setupDown ? gold : color.new(ink, 60))
+plot(pane == "Score" ? level : na, "Call mark", color=componentMode ? ink : gold)
+plot(pane == "Score" ? -level : na, "Put mark", color=componentMode ? ink : gold)
+float studyLine = switch pane
+    "RSI" => rsiVal
+    "ATR" => atrVal
+    "Efficiency" => effRatio
+    "VWAP distance" => vwapDistAtr
+    "ADX" => adxVal
+    "15 min / 1 h bias" => bias15
+    => na
+plot(inSession ? studyLine : na, "Study", color=ink, linewidth=2, style=plot.style_linebr)
+plot(inSession ? bias60 : na, "1 h bias", color=steel, style=plot.style_stepline, display=pane == "15 min / 1 h bias" ? display.all : display.data_window)
+plot(inSession ? macdHist : na, "MACD histogram", color=macdHist >= 0 ? ink : color.new(ink, 55), style=plot.style_columns, display=pane == "MACD histogram" ? display.all : display.data_window)
+plot(inSession and pane == "Volume" ? volume : na, "Volume", color=color.new(ink, 25), style=plot.style_columns)
+float guide = pane == "RSI" ? 50 : pane == "Efficiency" ? erThresh : pane == "ADX" ? adxThresh : pane == "VWAP distance" ? 0.3 : na
+hline(guide, "Reference", color=color.new(referenceCol, 40))
+hline(pane == "RSI" ? 72 : pane == "VWAP distance" ? 1.5 : na, "Upper", color=color.new(referenceCol, 55))
+hline(pane == "RSI" ? 28 : na, "Lower", color=color.new(referenceCol, 55))
+plot(rsiVal, "RSI", display=display.data_window)
+plot(atrVal, "ATR", display=display.data_window)
+plot(effRatio, "Efficiency", display=display.data_window)
+plot(adxVal, "ADX", display=display.data_window)
+plot(inSession ? vwapDistAtr : na, "VWAP distance (ATR)", display=display.data_window)
+plot(bias15, "15 min bias", display=display.data_window)
+plot(liqBsl, "BSL pools", display=display.data_window)
+plot(liqSsl, "SSL pools", display=display.data_window)
+plot(ready ? bullScore : na, "Confirmed call score", display=display.data_window)
+plot(ready ? bearScore : na, "Confirmed put score", display=display.data_window)
+
+Bracket latest = array.size(plans) > 0 ? array.last(plans) : na
+bool visible = not na(latest) and (na(latest.done) or latest.done == bar_index)
+plot(visible ? latest.entry : na, "Entry", display=display.data_window)
+plot(visible ? latest.sl : na, "SL", display=display.data_window)
+plot(visible ? latest.t1 : na, "TP1", display=display.data_window)
+plot(visible ? latest.t2 : na, "TP2", display=display.data_window)
+plot(visible ? latest.t3 : na, "TP3", display=display.data_window)
+
+// ---- A small, live board. The current reading and last bracket are
+//      labelled separately. All trading decisions stay outside Pine.
+var table board = table.new(position.top_right, 3, 23, bgcolor=color.new(paper, 6), border_width=0, force_overlay=true)
+f_row(int row, string name, string left, string right, color col) =>
+    table.cell(board, 0, row, name, text_color=quiet, text_halign=text.align_left, text_size=size.small)
+    table.cell(board, 1, row, left, text_color=col, text_halign=text.align_right, text_size=size.small)
+    table.cell(board, 2, row, right, text_color=col, text_halign=text.align_right, text_size=size.small)
+if barstate.islast and showDash
+    string stage = not supported ? "Use 1-15m candles" : not inSession ? "Outside RTH" : not orbDone ? "Opening range" : not regimeOk ? "Chop" : not barstate.isconfirmed ? "Forming" : not componentMode and not throttleOk ? "Paused" : "Closed bar"
+    f_row(0, "SubMOA / Pine", timeframe.period + "m", stage, chalk)
+    f_row(1, focus, "CALL", "PUT", quiet)
+    f_row(2, "Reading", inSession ? f_number(callBar) : "-", inSession ? f_number(putBar) : "-", chalk)
+    f_row(3, "RSI / MACD", f_number(rsiVal), str.tostring(macdHist, "0.000"), chalk)
+    f_row(4, "ATR / VWAP", f_price(atrVal), f_price(vwapVal), chalk)
+    f_row(5, "15 min / 1 h", str.tostring(bias15), str.tostring(bias60), quiet)
+    if not na(latest)
+        f_row(6, str.format_time(latest.opened, "dd MMM HH:mm", tz), latest.side == 1 ? "CALL" : "PUT", latest.state, latest.state == "Open" ? gold : quiet)
+        f_row(7, "Entry / SL", f_price(latest.entry), f_price(latest.sl), chalk)
+        f_row(8, "TP1 / TP2", f_price(latest.t1), f_price(latest.t2), chalk)
+        f_row(9, "TP3 / open plans", f_price(latest.t3), str.tostring(activeCount), quiet)
+    else
+        f_row(6, "Last plan", "-", "Waiting", quiet)
+    if showBreakdown
+        for [i, title] in names
+            f_row(10 + i, title, f_number(array.get(calls, i)), f_number(array.get(puts, i)), chalk)

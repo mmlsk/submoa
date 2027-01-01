@@ -328,7 +328,7 @@ class Config:
     use_chop_filter: bool = True
 
 
-def scan(bars, cfg: Config, state_out=None):
+def scan(bars, cfg: Config, state_out=None, *, chart_out=None):
     """Return list[Signal]. Signals fire on bar close; no look-ahead.
 
     If state_out is a list, one dashboard state entry is appended per
@@ -338,7 +338,9 @@ def scan(bars, cfg: Config, state_out=None):
     chop) carry evaluated=False and the gate name, with no scores, so
     a dashboard can show "last evaluated state, currently gated"
     instead of inventing a score the engine never computed. Appending
-    state never changes signal generation.
+    state never changes signal generation. An optional chart_out dict
+    receives the bounds of the actual zones and confirmed pivots visible
+    on each bar of the newest session, including bars without a score.
     """
     n = len(bars)
     if n < 60:
@@ -428,6 +430,14 @@ def scan(bars, cfg: Config, state_out=None):
         sd_zones = [z for z in sd_zones if not z[4] and i - z[3] <= 100][-20:]
 
         b, day = bars[i], keys[i]
+        if chart_out is not None and day == keys[-1]:
+            # Copy prices, not the scanner's mutable mitigation flags. A
+            # later touch must not erase what was visible on an earlier bar.
+            chart_out[b.ts.isoformat()] = {
+                "high": swing_highs[-1] if swing_highs else None,
+                "low": swing_lows[-1] if swing_lows else None,
+                "zones": [(kind, top, bottom, bars[born].ts.isoformat())
+                          for kind, top, bottom, born, _ in fvgs + sd_zones]}
         # Bug fix 2026-12-25: this used the previous bar's `day`, so
         # the 09:30 bar escaped the opening-range gate and was scored
         # against an ORB range containing future bars. No forward

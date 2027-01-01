@@ -12,6 +12,27 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.7.0
+
+- Explore the latest ETF session on the live page. Pin a candle, compare
+  the 13 contributions, toggle price layers and lower studies, zoom,
+  pan or expand the chart. Open a reading or a signal on the same axis.
+- The chart draws recorded signals, paper positions and individual
+  module entries separately. Entry, SL and targets use ETF prices. Late
+  and missed entries stay labelled. What-if plans are a separate view.
+- Five-minute bars come from the scanner. Fifteen-minute candles use
+  complete groups. One-minute bars stay opt-in with `MINUTE_BARS=on`.
+- An open, visible page polls the public Freedom24 ETF bid and ask
+  during regular hours. The midpoint expires after 30 seconds. Only the
+  adjacent candle can have provisional EMA, RSI and MACD readings.
+  Neither the quote nor the preview becomes a bar or a trade.
+- Pine v6: independent TradingView indicator with a switchable study
+  pane, 13 single-condition modes and separate entry/SL/TP drawings for
+  recent setups. Compiled and displayed on SPY 5m in TradingView. The
+  Pine menu on the live page offers copy, download and a chart link.
+- The scanner rules, paper fills, outcome definitions and pass/fail
+  test are unchanged. No orders, new account settings or dependencies.
+
 ## 2.6.0
 
 - Premium R snapshots also record the implied volatility solved from the

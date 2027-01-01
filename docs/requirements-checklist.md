@@ -153,7 +153,7 @@ status: idea → auditing → shadow → judged → adopted/rejected.
 | BOS/MSS + chop alignment | Pine/Python parity | — | Decision pending | Versioned, prospective | Never retro-apply |
 | A–E judgement bars | Pre-state bars for old shadows | — | Open gap | — | Methodological |
 | Volatility throttle recheck | Late-day/vol bleed | — | Overdue | — | From 2026-12-15 audit |
-| Pine compiler verification | TradingView compile + visual check | — | Open | — | |
+| Pine compiler verification | TradingView compile + visual check | v2.7.0 | Checked on SPY 5m | 2027-01-01 | Historical candles; not a live-session tick test |
 | Sina fallback verdict | Second bar source if Yahoo fails | Muse runtime | ~10 sessions | Agreement stats | No fallback implemented |
 | Mon/Wed/Fri expiry switch | Expiry policy change | — | Unchosen | Versioned | |
 | Dashboard rebuild (own host) | Caddy + static page | — | Only if moving | Contract in docs/dashboard.md | |

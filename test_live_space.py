@@ -122,7 +122,7 @@ class TestScan(Case):
         self.assertEqual(len(self.fetched), 4)
 
     def test_signal_reaches_the_ledger_and_the_page(self):
-        def scan(bars, cfg, state_out):
+        def scan(bars, cfg, state_out, *, chart_out=None):
             last = bars[-1]
             return [Signal(index=len(bars) - 1, ts=last.ts,
                            direction="CALL", score=9.5, entry=730.0,

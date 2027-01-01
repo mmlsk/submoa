@@ -14,7 +14,6 @@ const PARTS = { structure: "Market structure", bos_mss: "Break of structure", em
   vwap: "Side of VWAP", orb: "Opening range", momentum_flip: "Momentum", liquidity_sweep: "Liquidity sweep",
   fvg: "Fair value gap", supply_demand: "Supply and demand", volume_profile: "Volume profile",
   pdh_pdl: "Previous high / low", open_price: "Day's open", htf_mtf_bias: "15 min / 1 h trend" };
-const LEVELS = { pdh: "Prev. high", orb_high: "Range high", orb_low: "Range low", pdl: "Prev. low" };
 const STATE = { ok: ["Working", "up"], problem: ["Problem", "down"], unknown: ["Not known yet", "faint"] };
 const ROWS = 8;
 
@@ -59,7 +58,7 @@ const openValue = (held) => (held.some((p) => p.usd_now == null) ? null : held.r
 
 /* Until you pick an ETF, the chart follows the open position. */
 let chosen = sessionStorage.getItem("etf"), selected = chosen || "SPY";
-let data = null, cursor = null, received = "", all = false;
+let data = null, all = false;
 const unfolded = new Set();
 
 /* ---- drawing helpers ---- */
@@ -177,7 +176,7 @@ function moving(drawing) {
 }
 
 /* A score from today's session. Before the first one, the stored score is yesterday's. */
-const scoredToday = (s) => Boolean(s && s.evaluated_ts && !(s.gate_ts && s.gate_ts.slice(0, 10) !== s.evaluated_ts.slice(0, 10)));
+const scoredToday = (s) => Boolean(s && s.evaluated_ts && (!session().open || s.evaluated_ts.slice(0, 10) === sessionDate(Date.now())) && !(s.gate_ts && s.gate_ts.slice(0, 10) !== s.evaluated_ts.slice(0, 10)));
 const leading = (s) => (s.put_score > s.call_score ? "put" : "call");
 
 /* ---- now: the open trade, or the day so far ---- */
@@ -269,205 +268,18 @@ function spark(closes) {
   return `<span class="spark"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="trace" pathLength="1" d="M${closes.map(at).join("L")}" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/></svg></span>`;
 }
 
-/* ---- the day on one time axis: price, score, VIX, bars received ---- */
-
-function frame(chart, width) {
-  const small = width < 560, right = small ? 56 : 64, plot = width - right, slot = plot / chart.slots;
-  return { small, right, plot, slot, top: 8, price: (small ? 220 : 232) + room, half: small ? 42 : 46, x: (minute) => (minute - 570) / 5 * slot };
-}
-
-const minuteTime = (chart, minute) => clock(new Date(Date.parse(chart.opens_at) + (minute - 570) * 60000));
-const minuteOf = (chart, iso) => 570 + (Date.parse(iso) - Date.parse(chart.opens_at)) / 60000;
-const vixToday = (chart) => (data.live.vix_today || []).map((p) => [minuteOf(chart, p.quote_at), p.value])
-  .filter(([minute]) => minute >= 570 && minute <= 570 + chart.slots * 5);
-let slotWidth = 1, room = 0, drawn = "";
-
+/* Candle data, indicators, the crosshair and bracket controls live in chart.js. */
+let room = 0;
 function drawPrice() {
-  const chart = data.charts[selected];
-  if (!chart || !chart.bars.length) {
-    $("readout").innerHTML = "";
-    $("price").innerHTML = `<div class="empty">No price bars yet. They arrive a few seconds after SubMOA starts.</div>`;
-    return;
-  }
-  const { live } = data, held = live.open_positions.find((p) => p.symbol === selected);
-  const signals = live.recent_signals.filter((s) => s.symbol === selected && s.signal_ts.slice(0, 10) === chart.date);
-  const trades = live.recent_positions.filter((p) => p.symbol === selected && sessionDate(p.opened_at) === chart.date);
-  const last = chart.bars[chart.bars.length - 1], vix = vixToday(chart);
-  const cover = live.coverage && live.coverage.date === chart.date ? live.coverage : null;
-  const under = (vix.length > 1 ? 84 : 0) + (cover ? 48 : 0) + 28;
-  const g = frame(chart, $("price").clientWidth), half = g.half;
-  slotWidth = g.slot;
-
-  let low = Math.min(...chart.bars.map((b) => Math.min(b[3], b[5]))), high = Math.max(...chart.bars.map((b) => Math.max(b[2], b[5])));
-  for (const t of trades) { low = Math.min(low, t.stop, t.tp1); high = Math.max(high, t.stop, t.tp1); }
-  const span = high - low || 1;
-  /* A level just outside the day's range is worth seeing; a distant one would flatten the bars. */
-  for (const value of Object.values(chart.levels)) {
-    if (value != null && value > high && value - high < span * 0.25) high = value;
-    if (value != null && value < low && low - value < span * 0.25) low = value;
-  }
-  /* The first bars of a day would otherwise fill the whole height. */
-  const extra = Math.max(0, last[4] * 0.004 - (high - low)) / 2;
-  low -= extra; high += extra;
-  const pad = (high - low) * 0.07 || 1;
-  low -= pad; high += pad;
-  const y = (v) => g.top + g.price * (high - v) / (high - low);
-  const zero = g.top + g.price + 44 + half, s = (v) => zero - half * v / MOST;
-  let bottom = zero + half;
-  const height = bottom + under;
-
-  /* A chart seen for the first time is drawn once, left to right. */
-  if (drawn !== `${selected} ${chart.date}`) { drawn = `${selected} ${chart.date}`; phase("price", "enter", 760); }
-  mark("price");
-  put("price", height, `${selected} on ${day(chart.date)}: last price ${num(last[4])}, VWAP ${num(last[5])}, ${plural(signals.length, "signal")}, ${plural(trades.length, "paper trade")}. Use the arrow keys to read single bars.`, () => {
-    let out = "";
-    const tickX = g.plot + (g.small ? 8 : 10);
-    for (const v of steps(low, high, g.small ? 4 : Math.round(g.price / 55))) {
-      out += line(0, y(v), g.plot, y(v), 'class="grid"');
-      if (Math.abs(y(v) - y(last[4])) > 18) out += text(tickX, y(v) + 4, num(v));
-    }
-    for (let m = 570; m <= 570 + chart.slots * 5; m += g.small ? 120 : 60) {
-      if (m > 570) out += line(g.x(m), g.top, g.x(m), height - 24, 'class="grid"');
-      out += text(g.x(m), height - 4, minuteTime(chart, m), m === 570 ? "" : m === 570 + chart.slots * 5 ? 'text-anchor="end"' : 'text-anchor="middle"');
-    }
-
-    /* Each paper trade as the box it was: entry to target, entry to stop, for as long as it ran. */
-    let results = "";
-    const placedLabels = [];
-    for (const t of trades) {
-      const from = g.x(minuteOf(chart, t.opened_at)), to = g.x(t.closed_at ? minuteOf(chart, t.closed_at) : last[0] + 5);
-      const wide = Math.max(3, to - from), exit = t.exit_spot ?? (t.status === "open" && held && held.mark ? held.mark.spot : null);
-      const edge = (v, colour) => rect(from, Math.min(y(v), y(t.entry_spot)), wide, Math.abs(y(v) - y(t.entry_spot)), `fill="var(${colour})" opacity=".22"`);
-      out += edge(t.tp1, "--up") + edge(t.stop, "--down");
-      if (t.pnl_usd != null) {
-        const labelStr = signed(t.pnl_usd), halfW = Math.max(24, labelStr.length * 3.8 + 4);
-        const free = t.pnl_usd > 0 ? t.stop : t.tp1, other = t.pnl_usd > 0 ? t.tp1 : t.stop;
-        const below = free < t.entry_spot, middle = from + wide / 2;
-        const clearOf = (cx, cy, anchor) => {
-          const left = anchor === "start" ? cx : anchor === "end" ? cx - halfW * 2 : cx - halfW;
-          const right = left + halfW * 2;
-          if (left < 2 || right > g.plot - 4 || cy < g.top + 12 || cy > g.top + g.price - 4) return false;
-          if (placedLabels.some((p) => !(right + 4 < p.left || left - 4 > p.right || Math.abs(cy - p.cy) > 14))) return false;
-          const near = chart.bars.filter((b) => {
-            const bx = g.x(b[0] + 2.5);
-            return bx >= left - 6 && bx <= right + 6;
-          });
-          return !near.some((b) => Math.abs(y(b[5]) - (cy - 4)) < 13);
-        };
-        const candidates = [
-          { x: middle, y: y(free) + (below ? 16 : -6), anchor: "middle" },
-          { x: middle, y: y(other) + (below ? -6 : 16), anchor: "middle" },
-          { x: from + wide + 6, y: y(free) + (below ? -4 : 13), anchor: "start" },
-          { x: from - 6, y: y(free) + (below ? -4 : 13), anchor: "end" },
-          { x: middle, y: y(free) + (below ? -4 : 13), anchor: "middle" }
-        ];
-        const pick = candidates.find((c) => clearOf(c.x, c.y, c.anchor)) || candidates[0];
-        const left = pick.anchor === "start" ? pick.x : pick.anchor === "end" ? pick.x - halfW * 2 : pick.x - halfW;
-        placedLabels.push({ left, right: left + halfW * 2, cy: pick.y });
-        const anchorAttr = pick.anchor === "start" ? "" : `text-anchor="${pick.anchor}" `;
-        results += text(pick.x, pick.y, labelStr, `${anchorAttr}class="halo ${tone(t.pnl_usd)}"`);
-      }
-      if (exit != null) results += line(from, y(t.entry_spot), from + wide, y(exit), 'stroke="var(--text)" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"');
-    }
-
-    /* Names stand at the right, where the day's bars arrive last, and never on each other. */
-    const used = [];
-    let names = "";
-    const level = (v, name, stroke, kind = "") => {
-      out += line(0, y(v), g.plot, y(v), stroke);
-      let at = y(v) - 5;
-      while (used.some((u) => Math.abs(u - at) < 14)) at += 14;
-      used.push(at);
-      names += text(g.plot - 6, at, `${name} ${num(v)}`, `text-anchor="end" class="halo ${kind}"`);
-    };
-    if (held) {
-      level(held.tp1, "Target", 'stroke="var(--up)"', "up");
-      level(held.stop, "Stop", 'stroke="var(--down)"', "down");
-    }
-    for (const [key, name] of Object.entries(LEVELS)) {
-      const v = chart.levels[key];
-      if (v != null && v >= low && v <= high) level(v, name, 'stroke="var(--faint)" stroke-dasharray="1 4" stroke-linecap="round"');
-    }
-
-    const body = Math.max(2, Math.min(11, g.slot * 0.64)), at = (minute) => g.x(minute + 2.5);
-    out += `<g class="sweep">`;
-    for (const [minute, o, h, l, c] of chart.bars) {
-      const colour = c >= o ? "var(--bar-up)" : "var(--bar-down)";
-      out += line(at(minute), y(h), at(minute), y(l), `stroke="${colour}"`);
-      out += rect(at(minute) - body / 2, y(Math.max(o, c)), body, Math.max(1, Math.abs(y(o) - y(c))), `fill="${colour}"`);
-    }
-    out += `</g>`;
-    out += path(chart.bars.map((b, i) => `${i ? "L" : "M"}${at(b[0]).toFixed(1)},${y(b[5]).toFixed(1)}`).join(""), 'class="trace" pathLength="1" stroke="var(--vwap)" stroke-width="1.5"');
-    out += results + names;
-    for (const signal of signals) {
-      const minute = Math.round(minuteOf(chart, signal.signal_ts)), bar = chart.bars.find((b) => b[0] === minute);
-      if (!bar) continue;
-      const up = signal.direction === "CALL" ? 1 : -1;
-      out += arrow(at(minute), y(up > 0 ? bar[3] : bar[2]) + up * 6, up, signal.timing === "on_time" ? 'fill="var(--signal)"' : 'fill="var(--surface)" stroke="var(--faint)" stroke-width="1.5"');
-    }
-
-    /* Current price pill — centered inside the right lane so it never clips on 390px screens. */
-    const pillX = g.plot + 4, pillW = g.right - 4;
-    out += rect(pillX, y(last[4]) - 11, pillW, 22, 'rx="3" fill="var(--text)"');
-    out += text(pillX + pillW / 2, y(last[4]) + 4, num(last[4]), 'text-anchor="middle" style="fill:var(--ground);font-weight:600"');
-
-    /* Score: call grows up, put grows down. A bar that was not scored stays empty. */
-    out += text(0, zero - half - 14, "Score", 'class="ink"') + text(tickX, s(NEEDED) + 4, "9 call", 'class="signal"') + text(tickX, s(-NEEDED) + 4, "9 put", 'class="signal"') + text(tickX, zero + 4, "0");
-    out += `<g class="sweep">`;
-    for (const b of chart.bars) {
-      [b[6], b[7]].forEach((v, down) => {
-        if (v) out += rect(at(b[0]) - body / 2, down ? zero + 1 : s(v), body, half * v / MOST - (down ? 1 : 0), `fill="var(${v >= NEEDED ? "--signal" : v >= Math.max(b[6], b[7]) ? "--bar-up" : "--bar-down"})"`);
-      });
-    }
-    out += `</g>`;
-    out += line(0, zero, g.plot, zero, 'stroke="var(--control)"');
-    for (const v of [NEEDED, -NEEDED]) out += line(0, s(v), g.plot, s(v), 'stroke="var(--signal)" stroke-dasharray="1 4" stroke-linecap="round"');
-
-    if (vix.length > 1) {
-      const values = vix.map((p) => p[1]), least = Math.min(...values), most = Math.max(...values);
-      const vy = (v) => bottom + 36 + 40 * (most - v) / (most - least || 1);
-      out += text(0, bottom + 24, "VIX", 'class="ink"');
-      out += line(0, bottom + 36, g.plot, bottom + 36, 'class="grid"') + line(0, bottom + 76, g.plot, bottom + 76, 'class="grid"');
-      out += path(vix.map((p, i) => `${i ? "L" : "M"}${g.x(p[0]).toFixed(1)},${vy(p[1]).toFixed(1)}`).join(""), 'class="trace" pathLength="1" stroke="var(--muted)" stroke-width="1.5"');
-      out += text(tickX, vy(most) + 4, num(most)) + (most - least > 0.005 ? text(tickX, vy(least) + 4, num(least)) : "");
-      bottom += 84;
-    }
-    if (cover) {
-      const got = cover.bars.filter((b) => b === "in_time").length, missed = cover.bars.filter((b) => b === "missed").length;
-      const first = minuteOf(chart, cover.first_at), fill = { in_time: "var(--bar-down)", missed: "var(--down)", waiting: "var(--raised)" };
-      out += text(0, bottom + 24, `Bars in time: ${got} of ${cover.bars.length}`, 'class="ink"');
-      if (!g.small) out += text(g.plot, bottom + 24, missed ? `${missed} missed, ${Math.ceil(cover.needed * cover.bars.length)} needed for the day to count` : `${Math.ceil(cover.needed * cover.bars.length)} needed for the day to count`, 'text-anchor="end"');
-      cover.bars.forEach((state, i) => { out += rect(g.x(first + i * 5) + 1, bottom + 34, g.slot - 2, 6, `rx="1" fill="${fill[state]}"`); });
-    }
-    const picked = chart.bars[cursor];
-    if (picked) {
-      const cx = at(picked[0]);
-      out += line(cx, g.top, cx, height - 24, 'stroke="var(--text)" opacity=".45"');
-      out += `<circle cx="${cx.toFixed(1)}" cy="${y(picked[4]).toFixed(1)}" r="3.5" fill="var(--text)" stroke="var(--surface)" stroke-width="1.5"/>`;
-      out += `<circle cx="${cx.toFixed(1)}" cy="${y(picked[5]).toFixed(1)}" r="2.5" fill="var(--vwap)"/>`;
-    }
-    return out;
-  });
-  drawReadout(chart, vix, trades.length);
+  if (window.chartDesk) window.chartDesk.draw();
+  else $("price").textContent = "Chart tools did not load. Reload the page to try again.";
 }
-
-function drawReadout(chart, vix, trades) {
-  const bar = chart.bars[cursor];
-  const key = (mark, name) => `<span class="key"><svg width="14" height="12">${mark}</svg>${name}</span>`;
-  const near = bar && vix.filter(([minute]) => minute <= bar[0] + 5).pop();
-  $("readout").innerHTML = bar
-    ? `<b>${minuteTime(chart, bar[0])}</b><span>Open ${num(bar[1])}</span><span>High ${num(bar[2])}</span><span>Low ${num(bar[3])}</span><span>Close ${num(bar[4])}</span><span>VWAP ${num(bar[5])}</span>${
-      bar[6] == null ? `<span>Not scored: ${esc(GATE[bar[8]] || "waiting")}</span>` : `<span>Call ${scoreCol(bar[6])}</span><span>Put ${scoreCol(bar[7])}</span>`}${near ? `<span>VIX ${num(near[1])}</span>` : ""}`
-    : `<b>${selected}, ${day(chart.date)}</b><span>5-minute bars</span>${key(line(0, 6, 14, 6, 'stroke="var(--vwap)" stroke-width="2"'), "VWAP")}${key(arrow(7, 10.5, -1, 'fill="var(--signal)"'), "Signal")}${
-      trades ? key(rect(1, 0, 12, 6, 'fill="var(--down)" opacity=".45"') + rect(1, 6, 12, 6, 'fill="var(--up)" opacity=".45"'), "Paper trade, stop to target") : ""}`;
-}
-
 /* ---- score by condition ---- */
 
 function drawComponents() {
   const state = data.state.symbols[selected], today = scoredToday(state);
   const first = data.live.coverage ? `first score at ${clock(Date.parse(data.live.coverage.first_at) + 300000)}` : "not scored yet";
-  $("score-title").textContent = `${selected} score by condition`;
+  $("score-title").textContent = `${selected} 5m score by condition`;
   $("score-at").textContent = today ? `${clock(state.evaluated_ts)} bar${state.evaluated_ts.slice(0, 10) === sessionDate(Date.now()) ? "" : `, ${date(state.evaluated_ts)}`}` : first;
   if (!state || !state.component_max) {
     $("components").innerHTML = `<div class="empty">The 13 conditions appear here after the first scan.</div>`;
@@ -491,8 +303,8 @@ function drawComponents() {
   $("components").innerHTML = `<div class="sides">${total("call", "Call")}<span class="ahead" data-live="ahead">${ahead}</span>${total("put", "Put")}</div>${
     Object.entries(PARTS).map(([key, label]) => {
       const max = state.component_max[key];
-      return `<div class="pair" title="${esc(label)}: at most ${score(max)}">${cell(part("call", key))}${track("call", key, max)}<span>${label}</span>${track("put", key, max)}${cell(part("put", key))}</div>`;
-    }).join("")}<div class="plan"><div class="plan-head"><h3>${plan ? `Plan if ${name}` : "Plan"}</h3><span>${plan ? `Target 1 is ${num(plan.rr_tp1)} R away, ATR ${num(plan.atr)}` : "after the first score"}</span></div>
+      return `<div class="pair" title="${esc(label)}: at most ${score(max)}">${cell(part("call", key))}${track("call", key, max)}<button class="plot-link" data-key="plot-${key}" data-part="${key}" aria-label="Plot ${esc(label)} on the 5-minute chart">${label}</button>${track("put", key, max)}${cell(part("put", key))}</div>`;
+    }).join("")}<div class="plan"><div class="plan-head"><h3>${plan ? `<button class="plot-link" data-key="view-plan" data-study="plan" title="Show this hypothetical plan on the chart">Plan if ${name}</button>` : "Plan"}</h3><span>${plan ? `Target 1 is ${num(plan.rr_tp1)} R away, ATR ${num(plan.atr)}` : "after the first score"}</span></div>
     <div class="chart" id="plan" role="img"></div>
     <dl class="facts five">${fact("Stop", plan && plan.stop)}${fact("Entry", plan && plan.entry)}${fact("Target 1", plan && plan.tp1)}${fact("Target 2", plan && plan.tp2)}${fact("Target 3", plan && plan.tp3)}</dl></div>`;
   drawPlan(plan);
@@ -710,45 +522,60 @@ function draw() {
     room = 0;
     run([drawStatus, drawState, drawRulers, drawComponents, drawPrice, ...extra("drawReadings"), drawOutcomes, drawSignals, drawResults, ...extra("drawSideTests"), ...extra("drawLedger"), drawRule, drawChannels]);
     /* Two open positions make the left column taller; the chart takes up the rest. */
-    room = Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("price").getBoundingClientRect().bottom);
+    room = $("view").classList.contains("expanded") ? 0 : Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("view").getBoundingClientRect().bottom);
     if (room > 8) run([drawPrice]); else room = 0;
   });
 }
 
+/* JSON snapshots live in this tab only. An unchanged large frame needs
+   no transfer, no parsing and no redraw on each ten-second heartbeat. */
+const snapshots = new Map();
+async function snapshot(file, optional = false) {
+  const before = snapshots.get(file);
+  const headers = before?.tag ? { "If-None-Match": before.tag } : {};
+  const response = await fetch(file, { headers, cache: "no-store", signal: AbortSignal.timeout(9000) });
+  if (response.status === 304 && before) return before.body;
+  if (!response.ok) {
+    if (optional && response.status === 404) { snapshots.delete(file); return null; }
+    throw new Error(response.status === 404 ? "starting" : "unavailable");
+  }
+  const body = await response.json();
+  snapshots.set(file, { tag: response.headers.get("ETag"), body });
+  return body;
+}
+
+let refreshing = false;
 async function refresh() {
-  const get = async (file, missing) => {
-    const answer = await fetch(file, { cache: "no-store" });
-    if (answer.ok) return answer.text();
-    if (missing) return missing;
-    throw new Error("starting");
-  };
-  let files;
+  if (refreshing || document.hidden) return;
+  refreshing = true;
   try {
-    files = await Promise.all([get("/sniper_state.json"), get("/live_paper.json"), get("/chart.json", "{}")]);
+    const [state, live, charts] = await Promise.all([
+      snapshot("/sniper_state.json"), snapshot("/live_paper.json"),
+      snapshot("/chart.json", true).catch(() => null)
+    ]);
+    if (data && state === data.state && live === data.live && charts === data.charts) {
+      drawStatus();
+      return;
+    }
+    const focused = document.activeElement?.dataset.key;
+    data = { state, live, charts: charts || {}, chartError: charts == null };
+    document.dispatchEvent(new Event("chart-ready"));
+    if (session().open) phase("status", "beat", 900);
+    if (!chosen && live.open_positions.length && !live.open_positions.some((p) => p.symbol === selected)) selected = live.open_positions[0].symbol;
+    draw();
+    if (focused) focusOn(ETFS.includes(focused) ? selected : focused);
   } catch (error) {
     if ($("loading")) $("loading").hidden = true;
     $("alert").classList.toggle("soft", error.message === "starting");
     $("alert").textContent = error.message === "starting" ? "SubMOA has just started. The first figures appear in a few seconds."
-      : "SubMOA is not answering. Start it with: submoa start";
+      : "SubMOA is not answering. Displayed bars may be out of date. Check the server connection.";
     if (!data) $("status").textContent = "";
-    return;
-  }
-  /* Nothing new: leave the page alone, so selected text and the reading position stay. */
-  if (files.join() === received) { drawStatus(); return; }
-  received = files.join();
-  const focused = document.activeElement && document.activeElement.dataset.key;
-  const [state, live, charts] = files.map((file) => JSON.parse(file));
-  data = { state, live, charts };
-  if (session().open) phase("status", "beat", 900);
-  if (!chosen && live.open_positions.length && !live.open_positions.some((p) => p.symbol === selected)) selected = live.open_positions[0].symbol;
-  draw();
-  if (focused) focusOn(ETFS.includes(focused) ? selected : focused);
+  } finally { refreshing = false; }
 }
-
 const focusOn = (key) => { const el = document.querySelector(`[data-key="${key}"]`); if (el) el.focus({ preventScroll: true }); };
 
 function choose(etf, focus) {
-  chosen = selected = etf; cursor = null;
+  chosen = selected = etf;
   sessionStorage.setItem("etf", etf);
   drawSelected();
   if (focus) focusOn(etf);
@@ -777,32 +604,12 @@ $("signals").addEventListener("click", (event) => {
     return;
   }
   choose(button.dataset.etf);
-  const chart = data.charts[selected], minute = Math.round(minuteOf(chart, button.dataset.ts));
-  point(chart.bars.findIndex((b) => b[0] === minute));
-  $("day").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  window.chartDesk?.signal(button.dataset.ts);
 });
-
-const bars = () => (data && data.charts[selected] ? data.charts[selected].bars : []);
-const point = (index) => { if (index < 0) index = null; if (index !== cursor) { cursor = index; drawPrice(); } };
-$("price").addEventListener("pointermove", (event) => {
-  if (!bars().length) return;
-  const minute = 570 + 5 * Math.floor((event.clientX - $("price").getBoundingClientRect().left) / slotWidth);
-  point(bars().findIndex((b) => b[0] === minute));
-});
-$("price").addEventListener("pointerleave", () => point(null));
-$("price").addEventListener("blur", () => point(null));
-$("price").addEventListener("keydown", (event) => {
-  const end = bars().length - 1, from = cursor ?? end + 1;
-  const to = { ArrowRight: Math.min(end, from + 1), ArrowLeft: from - 1, Home: 0, End: end, Escape: null }[event.key];
-  if (to === undefined || end < 0) return;
-  event.preventDefault();
-  point(to === null ? null : Math.max(0, to));
-});
-
 let width = innerWidth;
 addEventListener("resize", () => { if (data && innerWidth !== width) { width = innerWidth; draw(); } });
 /* The chart's height depends on the text around it, so draw again once the font is in. */
 document.fonts.ready.then(() => { if (data) draw(); });
-refresh();
+addEventListener("DOMContentLoaded", refresh);
 setInterval(refresh, 10000);
 addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
