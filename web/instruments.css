@@ -1,0 +1,221 @@
+/* Readings, the ledger in R, side tests and the bars of each ETF.
+   Same tokens and hairline frame as the rest of the page. Ink only: no yellow
+   here except a score that reached a signal, green and red only for money. */
+.readings { grid-area: readings; }
+.rledger { grid-area: rledger; align-self: stretch; }
+.sidetests { grid-area: sidetests; align-self: stretch; }
+
+.fine {
+  margin: 12px 0 0;
+  max-width: 68ch;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Readings behind the score */
+.readings-body {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 24px 40px;
+  align-items: start;
+}
+.readings-body[hidden], .empty[hidden], .keys[hidden] { display: none; }
+.ladder-side h3 {
+  margin: 0 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+  column-gap: 32px;
+}
+.gauge {
+  min-width: 0;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--rule);
+}
+.gauge-head { margin-bottom: 8px; }
+.gauge-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.gauge-head b {
+  display: block;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gauge p {
+  margin: 6px 0 0;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.gauge g, .ladder-side g, .rledger g, .unfold g, .plan g { transform-box: view-box; }
+
+/* Signals in R */
+.outcomes i.won, .legend .won::before { background: var(--text); }
+.outcomes i.lost, .legend .lost::before { background: var(--bar-down); }
+.outcomes i.flat, .legend .flat::before { background: var(--control); }
+.outcomes i.open, .legend .open::before { background: none; border: 1px solid var(--faint); }
+.rledger .facts { margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--rule); }
+
+/* Side tests */
+.tests .row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(130px, 1fr) 52px 80px 132px 72px;
+  align-items: center;
+  column-gap: 16px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 14px;
+  transition: background-color 120ms var(--ease);
+}
+.tests .row:not(.top):hover { background: var(--hover); }
+.tests .row.top {
+  min-height: 32px;
+  padding: 0;
+  border-top: 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+.tests .num { white-space: nowrap; }
+.test-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.test-name b, .checks b {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-mark);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.test-name > span { min-width: 0; color: var(--text); font-weight: 500; }
+.test-name small, .met-cell small, .checks small { display: block; color: var(--faint); font-size: 12px; font-weight: 400; }
+.met-cell { display: grid; gap: 6px; min-width: 0; }
+.mix { display: flex; gap: 2px; height: 6px; }
+.mix i { flex-basis: 0; min-width: 3px; border-radius: 1px; }
+.mix .met, .mix-key .met::before { background: var(--text); }
+.mix .not, .mix-key .not::before { background: var(--control); }
+.mix .unknown, .mix-key .unknown::before { background: none; border: 1px dashed var(--faint); }
+.mix .none { flex: 1; border: 1px solid var(--rule); }
+.mix-key { margin: 12px 0 0; }
+.swing {
+  position: relative;
+  display: inline-block;
+  width: 56px;
+  height: 6px;
+  margin-right: 10px;
+  overflow: hidden;
+  background: var(--raised);
+  border-radius: 2px;
+  vertical-align: 1px;
+}
+.swing::after { content: ""; position: absolute; inset: 0 auto 0 50%; width: 1px; background: var(--faint); }
+.swing i { position: absolute; inset: 0 auto 0 50%; width: 100%; background: var(--text); transform-origin: left; }
+.rest { grid-column: 2 / -1; color: var(--faint); font-size: 12px; }
+
+#premium { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rule); }
+#premium:empty { display: none; }
+#premium .facts { margin-top: 16px; }
+.facts.five { gap: 8px; }
+#premium .facts.five { display: grid; gap: 12px 16px; }
+#premium .facts.five { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+#premium .facts.five div:last-child { text-align: left; }
+details.fine summary { color: var(--faint); }
+details.fine p { margin: 6px 0 0; }
+
+/* Price bars of each ETF */
+#bars { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rule); }
+#bars[hidden] { display: none; }
+.bar-rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 40px; }
+.bar-row .gauge-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.bar-row .gauge-head h3 { font-size: 14px; font-weight: 500; color: var(--text); }
+.bar-row .gauge-head b { font-size: 13px; font-weight: 400; color: var(--muted); }
+.meter { height: 6px; overflow: hidden; background: var(--raised); border-radius: 2px; }
+.meter i { display: block; height: 100%; background: var(--bar-down); transform-origin: left; }
+.bar-row p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+.bar-row .ch-state { margin: 0; font-size: 12px; }
+.bar-row .some { color: var(--text); }
+.bar-row .issues { color: var(--muted); }
+
+/* One signal, unfolded */
+.unfold {
+  columns: 3 250px;
+  column-gap: 32px;
+  padding: 16px 16px 0;
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+.unfold section { min-width: 0; padding-bottom: 20px; break-inside: avoid; }
+.unfold h3 { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.unfold p { margin: 8px 0 0; color: var(--faint); font-size: 12px; line-height: 1.45; text-wrap: pretty; }
+.unfold .chart text.halo { stroke: var(--ground); }
+.segments { display: flex; gap: 2px; height: 8px; }
+.segments i { flex-basis: 0; background: var(--signal); }
+.segments u { flex-basis: 0; background: var(--raised); }
+.facts.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.facts.grid div:last-child { text-align: left; }
+.facts.grid dd { font-size: 14px; }
+.facts.grid small { color: var(--faint); font-size: 12px; font-weight: 400; }
+.checks { display: grid; gap: 8px; }
+.checks li { display: flex; gap: 10px; color: var(--text); font-size: 13px; }
+.checks b { width: 22px; height: 22px; }
+.checks .met b { background: var(--text); border-color: var(--text); color: var(--ground); }
+.checks .unknown b { border-style: dashed; color: var(--faint); }
+
+@media (max-width: 1290px) {
+  .readings-body { grid-template-columns: 320px minmax(0, 1fr); gap: 24px 32px; }
+}
+@media (max-width: 900px) {
+  .readings-body { grid-template-columns: minmax(0, 1fr); }
+  .ladder-side { max-width: 420px; }
+  .bar-rows { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 860px) {
+  .tests .row.top { display: none; }
+  .tests .row { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 10px; padding: 14px 0; }
+  .tests .row:not(.top):hover { background: none; }
+  .tests .test-name, .tests .met-cell, .tests .rest { grid-column: 1 / -1; }
+  .tests .num { text-align: left; }
+  .tests .num::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--faint); font-size: 12px; }
+  .swing { display: none; }
+}
+@media (max-width: 720px) {
+  .gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; }
+  .unfold { padding: 12px 12px 0; }
+}
