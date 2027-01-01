@@ -5,16 +5,22 @@ tested on part B. This page lists every idea tried on part A (2024-02-05 to
 2025-05-30, 331 sessions, SPY and QQQ), also the failed ones. The more ideas
 are tried, the likelier one of them looks good by luck, so the count matters.
 
-**Ideas tried: 39. Ideas good enough for part B: 0. Part B is still
-sealed.** One idea, the opening-range break held to the close, passed
-its bar on part A at ETF level, missed it narrowly when priced with
-options, and then **failed on 2016 to 2023**, years no idea had been
-chosen on. It has left the watch list.
+**Ideas tried: 61. Ideas good enough for part B: 0. Part B is still
+sealed.** Ideas 1 to 39 were tried on SPY and QQQ. One of them, the
+opening-range break held to the close, passed its bar on part A at ETF
+level, missed it narrowly when priced with options, and then **failed
+on 2016 to 2023**, years no idea had been chosen on. It has left the
+watch list. Ideas 40 to 61 (round 4, 99 fixed rules) widened the
+search to daily effects, option premium, other markets, single stocks
+and company filings. **None cleared its bar.** One, buying after an
+officer or director buys, stayed positive through every check and on
+its one look at part A, and is unproven.
 
-Ideas 1 to 11, 13 to 23 and 25 to 39 had their rule and their bar
-written down before the result was seen, and none was adjusted
-afterwards. Ideas 12 and 24 are tables that were read without a rule;
-what they suggested is listed as hypotheses, not as results.
+Ideas 1 to 11, 13 to 23, 25 to 39 and every round-4 rule except
+idea 53 had their rule and their bar written down before the result
+was seen, and none was adjusted afterwards. Ideas 12 and 24 are tables
+that were read without a rule; what they suggested is listed as
+hypotheses, not as results.
 
 **New ideas are developed on 2016 to 2023 and checked on part A.**
 Part A has been looked at too often to find anything on it again:
@@ -402,6 +408,471 @@ figures above and the same answer.
 before costs. It says nothing about signed volume, quotes or other
 holding times.
 
+## Round 4: rules written before the result
+
+Development ran from 2016-02-01 to 2023-12-29, split at the end of 2019.
+Earlier data could suggest a rule. January 2024 did not count. Of 99 cells,
+including the Monday check on earlier data, none cleared all the rules. The
+bar: positive after costs, same sign in both halves, |t| at least 3, and not
+just a few good days. Count a session once; for overlapping holds use separate
+blocks or Newey-West errors. One rule got one look on part A (2024-02-05 to
+2025-05-30), by exception. It needed the same sign and t of at least 2 after
+costs. D1 only explained an old result. Later dates stay sealed. (RULES.md,
+CELLS.md, TICKETS.md)
+
+| Round trip, once per hold | Cost |
+|---|---:|
+| SPY and QQQ | 2 bp |
+| Other liquid ETFs and the first 100 stocks by dollar volume | 5 bp |
+| Other stocks | 10 bp |
+| Stocks below $5 | 20 bp |
+
+Figures below are net unless marked otherwise. File names are relative to
+`round4/`. A cell is one fixed rule, not one numbered heading.
+
+## 40: can a combination pick the good entries?
+
+Give two models the scanner's entries, scores, votes, market conditions and
+time of day. Fit through 2020, pick on 2021 and 2022, then freeze the winner
+for 2023. Try both the ordinary exit and the small stop of idea 25, with and
+without annual refits. Eight cells. (ml_meta_model_researcher/result.md)
+
+The linear model beat the trees on the selection years: +4.82 bp a trade (t
+1.83) against +4.15 (t 1.21). In 2023 it made +1.22 (t 0.52) on 1,414 trades,
+or −0.90 (t −0.95) with the stop. Its predictions correlated 0.013 with the
+returns. **No improvement we can rely on.** Take out the best three days and
++1.22 becomes −0.61.
+
+## 41: one forecast every half hour
+
+Several modules can vote on the same move. Give each ETF one vote at a fixed
+time instead. Predict either its own return or QQQ less SPY, holding for half
+an hour or nearly to the close. Test a fixed fit and yearly refits again. The
+spread costs 4 bp for both legs. (ml_meta_model_researcher/result2.md)
+
+| Selected rule, bp | 2021 and 2022 | Frozen, 2023 |
+|---|---:|---:|
+| ETF, half an hour | +1.79 (t 1.48) | −3.01 (t −1.96) |
+| Spread, to near the close | −0.87 (t −0.37) | −3.10 (t −1.03) |
+
+**Neither holds.** The ETF forecast's correlation was −0.004 in 2023. Both
+selected rules lost in both halves with annual refits.
+
+## 42: take the other side of the option premium
+
+Sell a monthly at-the-money S&P 500 put against Treasury bills (Cboe PUT), or
+own the covered-call fund PBP. Allow 2 bp a roll on the index; the fund's
+prices already carry its fees. Does anything remain after
+taking out the return for carrying market risk?
+(option_premium_researcher/result.md)
+
+| Return per year | Development |
+|---|---:|
+| PUT less Treasury bills | +6.0% (t 1.46) |
+| PUT after hedging market exposure | −2.0% (t −1.07) |
+| PBP after hedging market exposure | −4.5% (t −2.31) |
+
+Selling only above the past year's median VIX cost 32 bp a cycle against
+always selling (t −2.38). Requiring VIX below three-month VIX cost 20 bp (t
+−1.83). Implied volatility beat realised by 3.7 points monthly and 2.9 on the
+shorter test. In variance units the t values were only 0.87 and 0.69. **A
+typical premium is not the average profit.** The crash weeks count too. No
+bounded series was available for the defined-risk indices.
+
+## 43: follow the trend across markets
+
+Once a month, hold the assets in trend and put unused money in bills. Compare
+with the corresponding passive portfolio. The broad versions use 12 ETFs.
+(option_premium_researcher/result2.md)
+
+| Excess per month | Development |
+|---|---:|
+| Past year, more money in quieter assets | −0.18% (t −1.01) |
+| Above the ten-month average | −0.21% (t −0.87) |
+| Switch between US stocks, foreign stocks and bonds | −0.16% (t −0.60) |
+| Best three over six months, subject to a trend test | +0.09% (t 0.32) |
+| Past year, SPY alone | −0.51% (t −1.70) |
+
+The first two cut the worst drawdown from about 19% to 6%, with 36% to 39% in
+cash. The only positive excess changes sign between halves. **Less risk, no
+demonstrated gain in return.**
+
+## 44: own the announcement days
+
+Buy at the prior close and sell at the close on a scheduled Fed decision,
+inflation release or jobs report. Also try the whole session before a Fed
+decision. (option_premium_researcher/result3.md)
+
+| bp an event | Events | Development |
+|---|---:|---:|
+| SPY, any of the three | 247 | +9.4 (t 1.28) |
+| SPY, Fed day | 63 | +10.5 (t 0.76) |
+| SPY, prior session | 62 | +10.8 (t 1.13) |
+| QQQ, Fed day | 63 | +29.4 (t 1.58) |
+
+SPY on Fed days fell from +30.7 bp (t 3.44) in discovery to a loss in the
+first development half and a gain in the second. **Too few events to tell.**
+
+## 45: buy a dip, an overnight or the turn of the month
+
+Buy when two-day RSI falls below 10, on SPY only above the 200-day average, on
+QQQ without that limit. Enter next open and sell on recovery or the time
+limit. The results were +6.10 bp (t 0.25) and +5.27 (t 0.18) a trade.
+(index_daily_swing_researcher/result.md)
+
+SPY overnight after a down day and QQQ every night both lagged the return for
+the same average exposure (t −1.14 and −2.48). The SPY month turn made +27.23
+bp an episode (t 1.36). **None beats the bar.**
+
+## 46: risk limits and the hours before a Fed decision
+
+Scale SPY down when its recent volatility is high, or hold it only when VIX is
+below 95% of three-month VIX. The returns were +4.87 and +4.43 bp a day (t
+2.72 and 2.59). Against simply holding the same average exposure they were
+−0.26 and −0.24 (t −0.33 and −0.17).
+
+From the previous close to 14:00 on Fed day, SPY made +18.92 bp (t 2.19) on 62
+occasions. The best five accounted for 78%. This is a different window from
+idea 44. **Positive, but below the bar.**
+(index_daily_swing_researcher/result.md)
+
+## 47: buy the weakest sectors or the strongest?
+
+Rank 24 sector and industry ETFs. Buy the bottom three for a reversal, the top
+three for momentum. Compare long positions with all 24 at equal weights.
+(index_daily_swing_researcher/result2.md)
+
+| Net excess, bp over the hold | Development |
+|---|---:|
+| Yesterday's losers, one day | +0.89 (t 0.38) |
+| Same, short the winners too | +4.05 (t 1.03) |
+| Five-day losers less winners, five days | −1.19 (t −0.06) |
+| Last month's losers, one month | −22.57 (t −0.45) |
+| Past year less the latest month, one month | +20.37 (t 0.48) |
+| Intraday losers overnight | −6.00 (t −4.75) |
+
+The one-day spread was +12.07 bp before costs. Turnover took 8.02 bp and
+omitting the best 1% of days took the rest. **No rule holds.**
+
+## 48: the same questions on individual S&P 500 stocks
+
+Use membership on each date, including stocks later removed. There were bars
+for 750 of 762 tickers. Buy the selected tenth, or all the qualifying gaps.
+Subtract the equal-weight return of the eligible stocks over the same hold.
+(stock_daily_anomaly_researcher/result.md)
+
+| Net excess, bp | Development |
+|---|---:|
+| Five-day losers, five days | +3.03 (t 0.39) |
+| One-day losers, open to next open | −6.00 (t −3.01) |
+| Best recent overnight returns, close to open | −7.23 (t −7.00) |
+| Gap down at least 3%, buy next open for five days | −1.40 (t −0.12) |
+| Near the year's high, monthly | −32.60 (t −0.97) |
+| Past year excluding the last month, monthly | −15.12 (t −0.52) |
+| Five-day losers among the 100 most liquid | +9.37 (t 1.12) |
+
+**No pass.** Of the five-day reversal's 12 bp gross advantage, costs took 9.
+Even among the liquid names the result was −3.11 without the best 1% of entry
+days.
+
+## 49: does the rest of the market agree?
+
+Follow the day's move each half hour if at least eight of nine sectors agree.
+SPY made −2.25 bp a trade measured from the open (t −1.13) and −1.17 from
+volume-weighted price (t −0.82). QQQ from the open made −1.07 (t −0.45). All
+nine agreeing at 10:00 gave SPY +0.61 (t 0.07).
+(breadth_crossasset_researcher/result.md)
+
+Betting against SPY when at most four sectors agreed lost 6.11 bp (t −4.53).
+Confirmation from high-yield bonds and Treasuries gave −1.48 (t −1.09).
+Following HYG or IWM into the next half hour on SPY gave −1.09 and −1.92 (t
+−2.05 and −6.65). **None holds.** Reversing a losing rule after seeing the
+result is another test.
+
+## 50: does the scanner work at a particular hour?
+
+Split entries before 10:30, from 10:30 to before 14:00 and from 14:00 on. Hold
+to the usual exit near the close. Replay reproduced all 251,591 five-minute
+and 88,561 fifteen-minute entries of the 13 scored setups.
+(scanner_filter_auditor/result.md)
+
+| Net bp a trade | Early | Middle | Late |
+|---|---:|---:|---:|
+| All 13, 5 min | −1.44 (t −1.6) | −1.84 (t −5.6) | −1.86 (t −8.9) |
+| Range break, 15 min | −2.80 (t −0.8) | −2.78 (t −2.2) | −2.97 (t −2.2) |
+
+**No hour pays.** Before costs even the best group made only 0.56 bp. The
+score's minimum edge rejected no bar that cleared the score threshold.
+
+## 51: what did the scanner add to the plain break?
+
+D1 was permission to explain an already reported gap, not to try another rule.
+Rebuild the first break, allow more breaks, require a prior scored bar, then
+skip choppy bars. Use the same near-close exit throughout.
+(scanner_filter_auditor/result.md, TICKETS.md)
+
+| Gross bp, 15 minutes | Development | Part A |
+|---|---:|---:|
+| First break | +1.30 (t 0.79) | +3.96 (t 0.98) |
+| Every transition | +0.36 (t 0.37) | +4.91 (t 2.13) |
+| Require a prior score | −0.44 (t −0.44) | +5.46 (t 2.02) |
+| Also skip chop | −0.68 (t −0.68) | +8.28 (t 2.86) |
+
+The old plain script is missing. Its +3.55 on part A becomes +3.96 with this
+exit. All 1,045 scanner entries matched on part A. The development
+reconstruction misses ten halt-day entries. The gap went from −1.98 to +4.32
+bp. The latter's 95% interval is −4.3 to +14.8. Remove the five days
+contributing most to it and it is −2.83. **The selection is different. A
+lasting advantage is not established.**
+
+## 52: gaps, pre-market trading and the last hour
+
+On SPY and QQQ require an opening gap at least one recent standard deviation
+wide. At 09:35 follow it to near the close or bet against it to 10:30. The
+first made +4.61 bp (t 1.20), the second −6.20 (t −3.52). **The clear sign is
+the wrong one for the rule written down.** (scanner_filter_auditor/result2.md)
+
+Following the pre-market trend to those two exits made −0.50 and −1.83 bp (t
+−0.27 and −1.99). Following the first candle on high pre-market volume made
++1.55 (t 0.28). Fading the last hour overnight made +1.91 (t 1.23), less than
+simply going long over those windows.
+
+## 53: Monday night
+
+Monday stood out among five weekdays on development: +14.46 bp gross (t 3.85)
+from 15:55 to 09:35. **Not blind.** Test Monday close to Tuesday open on older
+daily bars, SPY from 1993 and QQQ from 1999 through 2015.
+(scanner_filter_auditor/prereg3.md, scanner_filter_auditor/result2.md)
+
+The 1,867 trades made +4.35 bp net (t 2.09). The difference against other
+nights was +1.95 bp (t 0.90). Neither reached its stated bar, 2.5 and 2
+respectively. **No separate Monday effect established.**
+
+## 54: gaps on volume in mid and small stocks
+
+Use dated IJH and IJR holdings. Require a gap of at least 5% and three times
+the prior 20 days' median volume. Buy next open. Count each signal day equally
+and subtract the same-window eligible basket.
+(index_daily_swing_researcher/result3.md)
+
+| Net excess, bp | Development, Newey-West t |
+|---|---:|
+| Gap up, five days | −43.1 (t −1.94) |
+| Gap up, twenty days | −103.0 (t −3.40) |
+| Gap down, five days | +54.7 (t 2.54) |
+| Small stocks only, one-day losers | −9.9 (t −4.55) |
+| Small stocks only, five-day losers | +2.6 (t 0.29) |
+| New yearly high on double volume, twenty days | −74.8 (t −2.40) |
+
+**The down gap came closest.** On 3,400 trades, the halves gave +61.0 and
++48.1 bp. Without the best 1% of signal days it was +12.7. The negative result
+on twenty-day up gaps had t −0.89 on separate blocks.
+
+## 55: does the down-gap bounce repeat?
+
+A second calculation found +55.0 bp (t 2.55) on 3,399 trades. The median trade
+lost 8.2 bp against the basket. Without the 15 largest winners the average by
+signal day was +12.0 (t 0.78). (scanner_filter_auditor/ms3/ms3_result.md)
+
+Apply the same rule to Russell 2000 holdings outside IJH, IJR and the S&P 500
+that year. The 2,607 trades gave −26.4 bp (t −1.05). Together the two samples
+gave +23.4 (t 1.24), or +2.4 without the 15 largest winners. **The calculation
+repeats. The effect does not.** (index_daily_swing_researcher/result4.md)
+
+## 56: buy after an officer or director buys
+
+Take Form 4 purchases marked P for at least $100,000. Buy at the first open
+after the filing date, not after the insider's trade. Compare with all
+eligible stocks at equal weights. Measure both the average return per
+filing-day group and the monthly return of the portfolio actually outstanding.
+The smaller t counts. (breadth_crossasset_researcher/result2.md)
+
+| S&P stocks, net excess bp | Per group | Per month |
+|---|---:|---:|
+| All 1,500, 20 sessions | +39.7 (t 1.79) | +55.9 (t 2.35) |
+| All 1,500, 60 sessions | +113.0 (t 2.76) | +28.3 (t 1.87) |
+| Three buyers in 30 days, any sum, 60 | +119.4 (t 1.42) | +42.3 (t 1.39) |
+| IJH and IJR only, hold 60 | +132.2 (t 2.93) | +50.2 (t 2.67) |
+| After a fall of 20%, hold 60 | +86.5 (t 0.50) | +52.5 (t 0.71) |
+
+**All positive, none high enough.** A separate filing parser found +134.0 bp
+(t 2.93) on 3,401 IJH and IJR trades and +49.9 bp a month (t 2.42). Its 2018
+was negative, and per group 2017 and 2023 were negative in both calculations.
+"Positive in all eight years" held for one monthly series only.
+(scanner_filter_auditor/i4/i4_result.md)
+
+## 57: the same purchases in other small stocks
+
+Use the Russell names outside the three S&P funds, as in idea 55. The
+60-session rule made +148.7 bp per group (t 1.91) and +64.6 a month (t 2.42).
+The median trade lagged by 90.7 bp. A separate attempt to exclude routine buys
+in IJH and IJR kept almost everything. The lower t was 2.71.
+(breadth_crossasset_researcher/result3.md)
+
+Pooling the sets gave 5,559 trades, +158.3 bp per group (t 3.12) and +57.7 bp
+a month (t 3.13). The monthly halves were +56.3 and +59.2. **These are the
+figures that prompted a look, not the corrected result.**
+
+A check after the look found that the code sold at the last clean close before
+seeing a bad bar. Of 28 priced cases, 26 were real moves. The auditor counted
+29 further cases where the bars ended, overlapping one priced case. In the
+independent calculation:
+
+| Treatment | bp per group | bp per month |
+|---|---:|---:|
+| As written | +159.5 (t 3.14) | +55.0 (t 2.63) |
+| Hold through real moves | +146.7 (t 2.78) | +52.5 (t 2.49) |
+| Also correct the group benchmark | +132.9 (t 2.54) | +52.5 (t 2.49) |
+
+The monthly benchmark still screened on the next bar. Only the portfolio side
+was corrected there. **The development pass depended on hindsight.**
+(scanner_filter_auditor/check_guard.md, TICKETS.md, 18:25 correction)
+
+## 58: the one validation look, insider buying
+
+V1 was an exception. The separate sample needed a lower t of 2 and had 1.91.
+The pooled result appeared to meet 3 before the correction. Require both
+measures to reach 2 on part A. Allow only entries whose full hold ends by
+2025-05-30. (TICKETS.md, breadth_crossasset_researcher/val_V1_result.md)
+
+| Part A, 16 months | Original | Independent check |
+|---|---:|---:|
+| Trades | 647 | 649 |
+| Excess bp per group | +33.7 (t 0.32) | +25.6 (t 0.26) |
+| Excess bp per month | +43.7 (t 0.91) | +42.5 (t 0.93) |
+| Group mean without the 15 largest winners | −88.4 | −96.6 |
+
+The calculations differ on repeated buys in one name, eligibility and two
+benchmark-only days before the start. Here the guard ended two holds before
+real jumps of +51% and +67% (GME and JANX). Per group the IJH and IJR part
+made +138.4 bp (t 1.35) and the other Russell names lost 61.4 (t −0.79); per
+month they made +67.3 (t 1.83) and +50.0 (t 0.39). These are breakdowns of the
+same look. **Consistent but unproven. No second try.**
+(scanner_filter_auditor/check_V1.md)
+
+### Would the insider portfolio fit a small account?
+
+Descriptive only, on development with the original guard. Allow for small
+stocks, value and momentum with four ETF measures. The portfolio had a value
+tilt. The return left over was +56.7 bp a month (t 3.69) for the portfolio
+and +49.4 (t 3.87) for its excess over the basket. Both inherit the same
+hindsight. (ml_meta_model_researcher/result3.md)
+
+Filling 10, 20 or 40 slots as signals arrived gave no reliable excess.
+Randomly taking a fraction instead, without a hard cap, held about 14, 27 or
+50 names. Median monthly excess was +65, +57 and +57 bp. The share of losing
+twelve-month windows against the basket was 36%, 30% and 23%. At $1 an order
+on $10,000, entries and exits alone would take another 10, 18 or 33 bp a
+month. **Thinning is not the same as a tradable account with a fixed limit.**
+
+## 59: stocks in play on fifteen-minute bars
+
+Repeat idea 26 on the 120 most liquid S&P stocks selected afresh each year
+from the previous quarter, using January for the first year. There were 203
+tickers. Take up to 20 with the highest opening volume relative to their prior
+14 sessions, at least average. Follow the first candle after a close outside
+its range, enter next open, stop at the far side and sell or cover 15 minutes
+before the close. (stock_universe_builder/result.md)
+
+| bp a trade | Trades | Gross | Net |
+|---|---:|---:|---:|
+| In play | 23,806 | −0.45 | −6.37 (t −5.24) |
+| Outside that set | 132,510 | −0.37 | −6.22 (t −7.30) |
+| In play, enter after the first candle | 36,999 | +1.30 | −4.63 (t −4.44) |
+| In play, first candle rejects a 2% gap | 3,027 | −1.33 | −7.21 (t −1.41) |
+
+**No gross advantage for the break.** Long trades lost 5.16 bp net, shorts
+7.74. This is wider than nine stocks, still not the whole US market.
+
+## 60: Schedule 13D stakes
+
+Take initial Schedule 13D filings (excluding amendments and 13G) from SEC
+EDGAR, verified to the subject company header, on the pooled mid and small
+universe of idea 55 (4,440 of 4,592 tickers mapped, 96.7%). Because the
+announcement jump is uncapturable once public, enter at the first open after
+the filing date and hold 20 or 60 sessions against the equal-weight eligible
+basket. The smaller of Newey-West and non-overlapping t counts.
+(index_daily_swing_researcher/result5.md)
+
+| Net excess, bp (lower t) | Registered guard | Hindsight-free |
+|---|---:|---:|
+| Pooled, 20 sessions (723 trades) | +29.1 (t 0.55) | +32.0 (t 0.58) |
+| Pooled, 60 sessions (723 trades) | +13.7 (t −1.06) | +42.5 (t −1.11) |
+| Small only, 60 sessions (580 trades) | +26.5 (t 0.30) | +59.7 (t 0.46) |
+
+The registered guard touched 24 trades at 20 sessions (22 bar stops, 2 priced
+real moves: 1 up, 1 down) and 90 at 60 sessions (82 bar stops, 8 priced real
+moves: 4 up, 4 down; 0 data faults). Holding real buyout jumps through raised
+the 60-session means, yet **none passes.** Across all three hindsight-free
+cells the median trade lagged (−39.1, −180.9 and −184.7 bp), the second half
+was negative (−62.1, −115.9 and −113.9 bp), and removing the 15 largest
+winners turned excess deeply negative (−74.6, −200.8 and −232.1 bp).
+
+## 61: earnings drift
+
+After a strong earnings reaction, does a stock keep rising? Take S&P 500
+members on each date and 15,795 reports dated from SEC 8-K filings (Item
+2.02), with the time of day. The surprise is the report day's return less
+the equal-weight basket, ranked against the prior 250 sessions. Buy at the
+next open. Any data guard looks back only. Four cells.
+(option_premium_researcher/result4.md,
+stock_daily_anomaly_researcher/edgar/earnings_dates.csv)
+
+| Net excess over the basket, bp | Events | Development |
+|---|---:|---:|
+| Strongest tenth, hold 20 sessions | 1,574 | −36.2 (t −1.41) |
+| Strongest tenth, hold 5 sessions | 1,574 | −13.9 (t −1.04) |
+| Weakest tenth, avoid for 20 sessions | 1,611 | +15.2 (t 0.51) |
+| Strongest tenth with a confirming gap, 20 | 1,503 | −32.3 (t −1.22) |
+
+**No drift.** The strongest reactions lagged the basket in both halves and in
+six of eight years. The weakest tenth's small gain came from five days. In
+large stocks the reaction is complete by the next open.
+
+## Data traps found in round 4
+
+- Alpaca's adjusted bars can join different companies or miss a spin-off. DD
+  showed a false 57% fall. A rename can also break a valid series. Check
+  identity and raw prices before using a gap.
+  (stock_daily_anomaly_researcher/result.md)
+- In March 2020 some daily SPY returns differed by 80 to 270 bp between feeds.
+  Yahoo tracked the index better there. Yahoo's PUT series itself showed a
+  false 35% rise on March 13. The premium study also disclosed one current
+  quote in metadata and one absolute part-A move seen in a range check, not a
+  validation test. (option_premium_researcher/result3.md,
+  option_premium_researcher/result.md)
+- A guard cannot exit at yesterday's close on today's news. The gap tests also
+  used the prior-clean-close convention. Their figures are not a clean trading
+  simulation either. (index_daily_swing_researcher/prereg3.md,
+  scanner_filter_auditor/check_guard.md)
+- Shuffling labels within a session keeps that day's mean return. A model
+  trading more on good days can still score well on shuffled data. It is not a
+  test against zero predictability. (ml_meta_model_researcher/result.md)
+- A module needs a prior score to fire. That removes every 09:45 range break
+  on fifteen-minute bars. A missing five-minute bar can drop the whole opening
+  bucket and shift the range, as on March 9 and 12, 2020.
+  (scanner_filter_auditor/result.md)
+
+## What round 4 rules out
+
+Neither a different hour nor the tested combinations of the scanner's votes
+established a return after costs. The plain range break did no better on the
+wider stock list. Daily effects on the index funds, option premium, trend
+across markets and sector rotation earned no more than their market exposure.
+Price rules on single stocks, activist stakes and earnings drift left nothing
+after costs. The down-gap bounce failed on other stocks. Insider buying
+was positive on part A, but missed the bar there and lost its development pass
+on review. **None of these results warrants calling a strategy profitable.**
+
+## A candidate that waits for a forward ledger
+
+Insider buying (ideas 56 to 58) is the only rule with a positive
+result in every sample. It did not clear the development bar once a
+hindsight error was removed (t 2.5, not 3.1) and its look at part A
+was positive but far from proof (t 0.9). It is not a result. The
+proposal in `audits/round4-search-2027-01-01.md` is a record-only
+ledger with a verdict rule written before the first entry.
+
 ## Hypotheses that wait for live entries
 
 These were found on part A after the fact. Part A cannot test them again,
@@ -430,6 +901,12 @@ until then.
   https://doi.org/10.1111/j.2517-6161.1995.tb02031.x
 - Overnight option prices: Muravyev, Ni,
   https://ideas.repec.org/a/eee/jfinec/v136y2020i1p219-238.html
+- Insider purchases: Cohen, Malloy, Pomorski,
+  https://www.nber.org/papers/w16454
+- Insider purchases on 2008 to 2024 filings: Wu,
+  https://aaltodoc.aalto.fi/server/api/core/bitstreams/e9b5fd54-1bf3-4d21-8a64-bb8a3f47cc7e/content
+- Insider filings: SEC Insider Transactions Data Sets,
+  https://www.sec.gov/data-research/sec-markets-data/insider-transactions-data-sets
 
 ## Limits
 
@@ -437,5 +914,8 @@ Option prices are past trades with an assumed spread, not quotes. Prices are
 not adjusted for dividends. Ideas 5 to 25 and 27 to 39 use SPY and QQQ only, so
 "the other ETF" is one ETF and not market breadth. Idea 26 uses nine
 stocks chosen with hindsight. Idea 27 rests on a vendor's model whose
-method changed in March 2022. The research scripts are
-not part of the live space and are kept outside this repository.
+method changed in March 2022. Round 4 (ideas 40 to 61) rests on one bar vendor from 2016, assumed
+costs and dated fund holdings as the stock lists; file names given
+there are relative to the research folder `round4/`. The research
+scripts are not part of the live space and are kept outside this
+repository.
