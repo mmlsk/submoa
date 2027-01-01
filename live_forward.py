@@ -287,7 +287,10 @@ def connect(db_path=DEFAULT_DB):
                      ("premium_r_freedom24_adj", "REAL"),
                      ("premium_r_markup_adj", "REAL"),
                      ("premium_r_iv_minus5", "REAL"),
-                     ("premium_r_iv_plus5", "REAL")):
+                     ("premium_r_iv_plus5", "REAL"),
+                     # Solved-IV parallel (from SOLVED_IV_START_DATE
+                     # snapshots only; never pooled with premium_r).
+                     ("premium_r_solved_iv", "REAL")):
         if col not in cols:
             conn.execute(f"ALTER TABLE signals ADD COLUMN {col} {typ}")
     # Backfill expiry/DTE for rows recorded before this column existed.
@@ -458,6 +461,7 @@ def premium_stats(conn):
     rate_fallbacks = 0
     tier1_ok = parity_degraded = parity_unknown = 0
     closed_f24, closed_markup, closed_iv_m5, closed_iv_p5 = [], [], [], []
+    solved_ok, closed_solved = 0, []
     row_keys = set(rows[0].keys()) if rows else set()
     for row in rows:
         detail = json.loads(row["premium_detail"]) \
@@ -485,6 +489,11 @@ def premium_stats(conn):
                     acc.append(row[col])
         else:
             unknown += 1
+        if detail and detail.get("solved_iv_trading_status") == "ok":
+            solved_ok += 1
+            if "premium_r_solved_iv" in row_keys \
+                    and row["premium_r_solved_iv"] is not None:
+                closed_solved.append(row["premium_r_solved_iv"])
 
     def _exp(values):
         return round(sum(values) / len(values), 4) if values else None
@@ -513,6 +522,14 @@ def premium_stats(conn):
         "expectancy_premium_r_markup_adj": _exp(closed_markup),
         "expectancy_premium_r_iv_minus5": _exp(closed_iv_m5),
         "expectancy_premium_r_iv_plus5": _exp(closed_iv_p5),
+        # Solved IV (own definition and start date): a parallel
+        # annotation on the trading clock, never pooled with the
+        # headline premium R above.
+        "solved_iv_from": premium_r_mod.SOLVED_IV_START_DATE.isoformat(),
+        "solved_iv_definition": premium_r_mod.SOLVED_IV_DEFINITION,
+        "solved_iv_snapshot_ok": solved_ok,
+        "closed_with_premium_r_solved_iv": len(closed_solved),
+        "expectancy_premium_r_solved_iv": _exp(closed_solved),
         "model": "buy at ask; BS exit at entry IV, r=prior-close "
                  "1Mo Treasury par yield, minus half entry spread; "
                  "headline excl. broker commissions/markup/FX/IV "
@@ -772,19 +789,25 @@ def resolve_open(conn, symbol, bars):
             scenarios = premium_r_mod.premium_r_scenarios(
                 detail, row["direction"], row["entry"], row["stop"],
                 r_mult, outcome_ts + timedelta(minutes=BAR_MINUTES))
+            # Solved-IV parallel (own column, never pooled with
+            # premium_r); None for snapshots without a solved IV.
+            prem_r_solved = premium_r_mod.premium_r_solved_iv(
+                detail, row["direction"], row["entry"], row["stop"],
+                r_mult, outcome_ts + timedelta(minutes=BAR_MINUTES))
             conn.execute(
                 """UPDATE signals SET status=?, outcome_ts=?, r_multiple=?,
                    max_tp=?, mfe_r=?, mae_r=?, bars_held=?, premium_r=?,
                    premium_r_freedom24_adj=?,
                    premium_r_markup_adj=?, premium_r_iv_minus5=?,
-                   premium_r_iv_plus5=?
+                   premium_r_iv_plus5=?, premium_r_solved_iv=?
                    WHERE id=?""",
                 (status, outcome_ts.isoformat(), round(r_mult, 4), max_tp,
                  round(mfe, 4), round(mae, 4), held, prem_r,
                  scenarios["premium_r_freedom24_adj"],
                  scenarios["premium_r_markup_adj"],
                  scenarios["premium_r_iv_minus5"],
-                 scenarios["premium_r_iv_plus5"], row["id"]))
+                 scenarios["premium_r_iv_plus5"], prem_r_solved,
+                 row["id"]))
             closed.append({"id": row["id"],
                            "symbol": symbol, "direction": row["direction"],
                            "status": status, "r_multiple": round(r_mult, 3),

@@ -16,6 +16,7 @@ full-data audit lives at the repo root (`AUDIT-2026-12-15.md`).
 | 2026-12-26 | `outlier-threads-sniper-audit-2026-12-26.md` | Pulse participation became shadow J |
 | 2026-12-26 | `desk2quant-free-data-sniper-audit-2026-12-26.md` | No new live inputs; borrowed Treasury rate, provenance, IV skew recording |
 | 2026-12-28 | `sniper-full-project-audit-2026-12-28.md` | GO verdict; 13 freeze-safe bugs fixed before F/G/H/J go-live |
+| 2026-12-30 | `index-etf-test-2026-12-30.md` | Separate SPY/QQQ/IWM test pre-registered from 2027-01-04; same-day premium R IV problem recorded, not patched |
 | 2026-12-31 | `strategy-review-2026-12-31.md` | Score has no predictive value on SPY/QQQ past sessions; do not re-weight. Built record-only regime reading + module ledger (`docs/modules.md`) |
 | 2027-01-01 | `../strategy-search.md`, ideas 23 and 24 | The opening-range candidate tested on 2016 to 2023 under a rule fixed beforehand: not confirmed (−0.90 bp, t −0.61, 3,227 trades). Off the watch list in 2.3.1. 22 rearrangements on those years: leads only |
 | 2027-01-01 | `../strategy-search.md`, ideas 5 to 22 | 1- and 15-minute bars, three context modules and ten questions fixed beforehand: one passed at ETF level (opening-range break on 15-minute bars held to the close), missed its bar priced with options (t 1.89). Not proposed for part B; followed in live entries |

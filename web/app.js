@@ -21,8 +21,10 @@ const ROWS = 8;
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (v, d = 2) => (v == null ? "–" : Number(v).toFixed(d));
-/* Scores keep their hundredths: 8.95 must not look like 9. */
-const score = (v) => (v == null ? "–" : v.toFixed(2).replace(/0$/, ""));
+/* Scores keep their hundredths: 8.95 must not look like 9.
+   score() is for inline prose; scoreCol() keeps fixed decimals for vertical alignment. */
+const score = (v) => (v == null ? "–" : Number(v).toFixed(2).replace(/0$/, ""));
+const scoreCol = (v) => (v == null ? "–" : Number(v).toFixed(2));
 const signed = (v, d = 2) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(d)}`;
 const tone = (v) => (v > 0 ? "up" : v < 0 ? "down" : "");
 const money = (v) => `<span class="${tone(v)}">${v ? signed(v) : "0.00"}</span>`;
@@ -58,6 +60,7 @@ const openValue = (held) => (held.some((p) => p.usd_now == null) ? null : held.r
 /* Until you pick an ETF, the chart follows the open position. */
 let chosen = sessionStorage.getItem("etf"), selected = chosen || "SPY";
 let data = null, cursor = null, received = "", all = false;
+const unfolded = new Set();
 
 /* ---- drawing helpers ---- */
 
@@ -81,6 +84,98 @@ const put = (id, height, label, body, note = "") => {
   box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" aria-hidden="true">${body(width)}</svg>${note ? `<p class="note">${esc(note)}</p>` : ""}`;
 };
 
+/* ---- motion: a mark glides from the value it had to the value it has ----
+   Nothing waits for an animation: every mark is drawn in its final place first. */
+
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const POSE = { x: (v) => `translateX(${v}px)`, y: (v) => `translateY(${v}px)`, sx: (v) => `scaleX(${v})`, sy: (v) => `scaleY(${v})` };
+const was = new Map(), flight = new Map(), onScreen = new WeakSet();
+
+/* Marks carry data-m (a stable name), data-to (the value) and data-kind (how it moves).
+   A redraw in the middle of a move picks the move up where it was. */
+function settle(root = document) {
+  const now = performance.now();
+  let order = 0;
+  for (const el of root.querySelectorAll("[data-m]")) {
+    const panel = el.closest(".panel");
+    if (panel && !onScreen.has(panel)) continue;
+    const key = el.dataset.m, kind = el.dataset.kind || "sx", to = Number(el.dataset.to);
+    const first = !was.has(key), from = first ? Number(el.dataset.from ?? (kind[0] === "s" ? 0 : to)) : was.get(key);
+    was.set(key, to);
+    let run = flight.get(key);
+    if (run && (run.to !== to || now > run.at + run.ms)) { flight.delete(key); run = null; }
+    if (!run) {
+      if (from === to) continue;
+      run = { from, to, at: now + (first ? Math.min(order++, 16) * 18 : 0), ms: first ? 560 : 380 };
+      flight.set(key, run);
+    }
+    if (still.matches || !el.animate) continue;
+    el.animate([{ transform: POSE[kind](run.from) }, { transform: POSE[kind](run.to) }], { duration: run.ms, delay: run.at - now, easing: EASE, fill: "backwards" });
+  }
+}
+
+/* A panel's marks move when it is first on screen, not while nobody is looking. */
+const watcher = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    watcher.unobserve(entry.target);
+    onScreen.add(entry.target);
+    settle(entry.target);
+  }
+}, { rootMargin: "0px 0px 120px 0px" }) : null;
+function watch() {
+  for (const panel of document.querySelectorAll("main .panel")) {
+    if (onScreen.has(panel)) continue;
+    if (!watcher || panel.getBoundingClientRect().top < innerHeight) onScreen.add(panel); else watcher.observe(panel);
+  }
+}
+
+/* A short phase on one box: its class is on for a while, and --t says how far in it is,
+   so parts drawn again in the middle carry on instead of starting over. */
+const phases = new Map();
+function phase(id, name, ms) {
+  if (still.matches) return;
+  phases.set(`${id} ${name}`, { id, name, at: performance.now(), ms });
+  setTimeout(() => mark(id), ms + 30);
+}
+function mark(id) {
+  const now = performance.now(), el = $(id);
+  for (const [key, p] of phases) {
+    if (p.id !== id) continue;
+    const on = now < p.at + p.ms;
+    if (el) { el.classList.toggle(p.name, on); el.style.setProperty("--t", `${Math.round(p.at - now)}ms`); }
+    if (!on) phases.delete(key);
+  }
+}
+
+/* A figure counts from what it showed to what it shows. */
+const COUNT = { usd: (v) => signed(v), score: (v) => v.toFixed(2), price: (v) => v.toFixed(2) };
+function count(el, from, to) {
+  const show = COUNT[el.dataset.f], start = performance.now(), ms = 420;
+  if (!show || still.matches || !Number.isFinite(from) || !Number.isFinite(to)) return;
+  const step = (now) => {
+    if (!el.isConnected) return;
+    const p = Math.min(1, (now - start) / ms);
+    el.textContent = show(p === 1 ? to : from + (to - from) * (1 - (1 - p) ** 3));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  step(start);
+}
+/* Run a drawing, then move what changed: figures count, marks glide. */
+function moving(drawing) {
+  const figures = () => new Map([...document.querySelectorAll("[data-live]")].map((el) => [el.dataset.live, el]));
+  const before = new Map([...figures()].map(([key, el]) => [key, [el.textContent, el.dataset.n]]));
+  drawing();
+  for (const [key, el] of figures()) {
+    if (!before.has(key) || before.get(key)[0] === el.textContent) continue;
+    el.classList.add("fresh");
+    if (el.dataset.n != null && before.get(key)[1] != null) count(el, Number(before.get(key)[1]), Number(el.dataset.n));
+  }
+  watch();
+  settle();
+}
+
 /* A score from today's session. Before the first one, the stored score is yesterday's. */
 const scoredToday = (s) => Boolean(s && s.evaluated_ts && !(s.gate_ts && s.gate_ts.slice(0, 10) !== s.evaluated_ts.slice(0, 10)));
 const leading = (s) => (s.put_score > s.call_score ? "put" : "call");
@@ -101,7 +196,7 @@ function drawState() {
     const value = openValue(held), one = held.length === 1;
     const fact = (name, content) => `<div><dt>${name}</dt><dd>${content}</dd></div>`;
     box.innerHTML = `<div><h2>${one ? `${contract(held[0].option_ticker)} open since ${clock(held[0].opened_at)}` : `${held.length} positions open`}</h2>
-      <div class="figure">${value == null ? "–" : `<span class="${tone(value)}" data-live="value">${signed(value)}</span>`}<small>${value == null ? "no option quote yet" : "USD if sold now"}</small></div>
+      <div class="figure">${value == null ? "–" : `<span class="${tone(value)}" data-live="value" data-n="${value}" data-f="usd">${signed(value)}</span>`}<small>${value == null ? "no option quote yet" : "USD if sold now"}</small></div>
       <p>${trades.length ? `Closed ${name}: ${money(total)} USD, ${plural(trades.length, "trade")}.` : `Nothing closed ${name}.`}</p></div>${
       held.map((p) => `<section class="position">${one ? "" : `<h3>${contract(p.option_ticker)}<span>since ${clock(p.opened_at)}</span>${p.usd_now == null ? "" : `<b data-live="value-${p.symbol}">${money(p.usd_now)}</b>`}</h3>`}
         <div class="chart" id="scale-${p.symbol}" role="img"></div>
@@ -116,8 +211,8 @@ function drawState() {
       : TRADED.some((etf) => scoredToday(data.state.symbols[etf])) ? "SPY and QQQ are paused. Scores return with the next bars."
         : data.live.coverage ? `First scores at ${clock(Date.parse(data.live.coverage.first_at) + 300000)}.` : "";
   box.innerHTML = `<h2>${open ? "No open position" : "Market closed"}</h2>
-    <div class="figure"><span class="${tone(total)}" data-live="total">${trades.length ? signed(total) : "0.00"}</span><small>USD ${name}, ${trades.length ? plural(trades.length, "trade") : "no trades"}</small></div>
-    <p>${words}</p>${trial}`;
+    <div class="figure"><span class="${tone(total)}" data-live="total"${trades.length ? ` data-n="${total}" data-f="usd"` : ""}>${trades.length ? signed(total) : "0.00"}</span><small>USD ${name}, ${trades.length ? plural(trades.length, "trade") : "no trades"}</small></div>
+    ${words ? `<p>${words}</p>` : ""}${trial}`;
 }
 
 /* The stop-to-target ruler. The target is always on the right. */
@@ -152,31 +247,40 @@ function drawRulers() {
     const change = price && chart.previous_close ? 100 * (price / chart.previous_close - 1) : null;
     const s = data.state.symbols[etf], scored = scoredToday(s), side = scored ? leading(s) : "";
     const best = scored ? s[`${side}_score`] : null, paused = Boolean(open && s && s.gate);
-    const told = paused ? esc(PAUSE[s.gate] || s.gate) : !scored ? "not scored yet" : `${side === "put" ? "Put" : "Call"} ${score(best)}`;
+    const told = paused ? esc(PAUSE[s.gate] || s.gate) : !scored ? "not scored yet" : `${side === "put" ? "Put" : "Call"} ${scoreCol(best)}`;
     const parts = scored ? Object.entries(PARTS).filter(([key]) => s[`${side}_components`][key] > 0)
       .map(([key, name]) => `<i style="width:${100 * s[`${side}_components`][key] / MOST}%" title="${esc(name)} ${score(s[`${side}_components`][key])}"></i>`).join("") : "";
     if (etf === selected) $("view").setAttribute("aria-labelledby", `tab-${etf}`);
-    return `<button role="tab" id="tab-${etf}" class="ruler${paused ? " paused" : best >= NEEDED ? " reached" : ""}" aria-controls="view" data-etf="${etf}" data-key="${etf}" aria-selected="${etf === selected}" tabindex="${etf === selected ? 0 : -1}"><b>${etf}</b><span class="num" data-live="price-${etf}">${num(price)}</span><span class="num">${change == null ? "" : `${signed(change)}%`}</span><span class="track"><span class="fill" style="width:100%">${parts}</span></span><span class="told" data-live="told-${etf}">${told}</span></button>`;
+    return `<button role="tab" id="tab-${etf}" class="ruler${paused ? " paused" : best >= NEEDED ? " reached" : ""}" style="--i:${ETFS.indexOf(etf)}" aria-controls="view" data-etf="${etf}" data-key="${etf}" aria-selected="${etf === selected}" tabindex="${etf === selected ? 0 : -1}"><b>${etf}</b><span class="num price" data-live="price-${etf}"${price == null ? "" : ` data-n="${price}" data-f="price"`}>${num(price)}</span><span class="num">${change == null ? "" : `${signed(change)}%`}</span>${spark(s && s.closes)}<span class="track"><span class="fill" style="width:100%">${parts}</span></span><span class="told" data-live="told-${etf}">${told}</span></button>`;
   }).join("");
+  mark("rulers");
   if ($("axis").childElementCount) return;
   let ticks = "";
   for (let v = 0; v <= MOST; v += 1) ticks += `<i class="${v === NEEDED ? "line" : v % 3 ? "" : "long"}" style="left:${100 * v / MOST}%"></i>`;
   for (const v of [0, 3, 6, NEEDED, MOST]) ticks += `<span class="${v === NEEDED ? "signal" : ""}" style="left:${100 * v / MOST}%">${v === NEEDED ? "9 signal" : v}</span>`;
-  $("axis").innerHTML = `<div>${ticks}</div>`;
+  $("axis").innerHTML = `<em>last 48 bars</em><div>${ticks}</div>`;
+}
+
+/* The closes the scanner stored with the score, as one small line. */
+function spark(closes) {
+  if (!closes || closes.length < 2) return `<span class="spark"></span>`;
+  const low = Math.min(...closes), high = Math.max(...closes), w = 64, h = 20;
+  const at = (v, i) => `${(i * w / (closes.length - 1)).toFixed(1)},${(2 + (h - 4) * (high - v) / (high - low || 1)).toFixed(1)}`;
+  return `<span class="spark"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="trace" pathLength="1" d="M${closes.map(at).join("L")}" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/></svg></span>`;
 }
 
 /* ---- the day on one time axis: price, score, VIX, bars received ---- */
 
 function frame(chart, width) {
-  const small = width < 560, right = small ? 48 : 60, plot = width - right, slot = plot / chart.slots;
-  return { small, right, plot, slot, top: 8, price: (small ? 220 : 264) + room, half: small ? 44 : 54, x: (minute) => (minute - 570) / 5 * slot };
+  const small = width < 560, right = small ? 56 : 64, plot = width - right, slot = plot / chart.slots;
+  return { small, right, plot, slot, top: 8, price: (small ? 220 : 232) + room, half: small ? 42 : 46, x: (minute) => (minute - 570) / 5 * slot };
 }
 
 const minuteTime = (chart, minute) => clock(new Date(Date.parse(chart.opens_at) + (minute - 570) * 60000));
 const minuteOf = (chart, iso) => 570 + (Date.parse(iso) - Date.parse(chart.opens_at)) / 60000;
 const vixToday = (chart) => (data.live.vix_today || []).map((p) => [minuteOf(chart, p.quote_at), p.value])
   .filter(([minute]) => minute >= 570 && minute <= 570 + chart.slots * 5);
-let slotWidth = 1, room = 0;
+let slotWidth = 1, room = 0, drawn = "";
 
 function drawPrice() {
   const chart = data.charts[selected];
@@ -190,7 +294,7 @@ function drawPrice() {
   const trades = live.recent_positions.filter((p) => p.symbol === selected && sessionDate(p.opened_at) === chart.date);
   const last = chart.bars[chart.bars.length - 1], vix = vixToday(chart);
   const cover = live.coverage && live.coverage.date === chart.date ? live.coverage : null;
-  const under = (vix.length > 1 ? 80 : 0) + (cover ? 48 : 0) + 24;
+  const under = (vix.length > 1 ? 84 : 0) + (cover ? 48 : 0) + 28;
   const g = frame(chart, $("price").clientWidth), half = g.half;
   slotWidth = g.slot;
 
@@ -205,40 +309,63 @@ function drawPrice() {
   /* The first bars of a day would otherwise fill the whole height. */
   const extra = Math.max(0, last[4] * 0.004 - (high - low)) / 2;
   low -= extra; high += extra;
-  const pad = (high - low) * 0.06 || 1;
+  const pad = (high - low) * 0.07 || 1;
   low -= pad; high += pad;
   const y = (v) => g.top + g.price * (high - v) / (high - low);
-  const zero = g.top + g.price + 40 + half, s = (v) => zero - half * v / MOST;
+  const zero = g.top + g.price + 44 + half, s = (v) => zero - half * v / MOST;
   let bottom = zero + half;
   const height = bottom + under;
 
+  /* A chart seen for the first time is drawn once, left to right. */
+  if (drawn !== `${selected} ${chart.date}`) { drawn = `${selected} ${chart.date}`; phase("price", "enter", 760); }
+  mark("price");
   put("price", height, `${selected} on ${day(chart.date)}: last price ${num(last[4])}, VWAP ${num(last[5])}, ${plural(signals.length, "signal")}, ${plural(trades.length, "paper trade")}. Use the arrow keys to read single bars.`, () => {
     let out = "";
+    const tickX = g.plot + (g.small ? 8 : 10);
     for (const v of steps(low, high, g.small ? 4 : Math.round(g.price / 55))) {
       out += line(0, y(v), g.plot, y(v), 'class="grid"');
-      if (Math.abs(y(v) - y(last[4])) > 18) out += text(g.plot + 10, y(v) + 4, num(v));
+      if (Math.abs(y(v) - y(last[4])) > 18) out += text(tickX, y(v) + 4, num(v));
     }
     for (let m = 570; m <= 570 + chart.slots * 5; m += g.small ? 120 : 60) {
-      if (m > 570) out += line(g.x(m), g.top, g.x(m), height - 22, 'class="grid"');
+      if (m > 570) out += line(g.x(m), g.top, g.x(m), height - 24, 'class="grid"');
       out += text(g.x(m), height - 4, minuteTime(chart, m), m === 570 ? "" : m === 570 + chart.slots * 5 ? 'text-anchor="end"' : 'text-anchor="middle"');
     }
 
     /* Each paper trade as the box it was: entry to target, entry to stop, for as long as it ran. */
     let results = "";
+    const placedLabels = [];
     for (const t of trades) {
       const from = g.x(minuteOf(chart, t.opened_at)), to = g.x(t.closed_at ? minuteOf(chart, t.closed_at) : last[0] + 5);
       const wide = Math.max(3, to - from), exit = t.exit_spot ?? (t.status === "open" && held && held.mark ? held.mark.spot : null);
-      const edge = (v, colour) => rect(from, Math.min(y(v), y(t.entry_spot)), wide, Math.abs(y(v) - y(t.entry_spot)), `fill="var(${colour})" opacity=".2"`);
+      const edge = (v, colour) => rect(from, Math.min(y(v), y(t.entry_spot)), wide, Math.abs(y(v) - y(t.entry_spot)), `fill="var(${colour})" opacity=".22"`);
       out += edge(t.tp1, "--up") + edge(t.stop, "--down");
-      /* The result stands on the side the price moved away from, clear of the bars,
-         and inside the box's height if the VWAP line runs where it would go. */
       if (t.pnl_usd != null) {
-        const free = t.pnl_usd > 0 ? t.stop : t.tp1, below = free < t.entry_spot, middle = from + wide / 2;
-        const label = y(free) + (below ? 15 : -6), near = chart.bars.filter((b) => Math.abs(g.x(b[0] + 2.5) - middle) < 26);
-        const crossed = near.some((b) => Math.abs(y(b[5]) - (label - 5)) < 11);
-        const inside = y(free) + (below ? -4 : 13);
-        results += crossed && wide < 44 ? text(from + wide + 6, inside, signed(t.pnl_usd), `class="halo ${tone(t.pnl_usd)}"`)
-          : text(middle, crossed ? inside : label, signed(t.pnl_usd), `text-anchor="middle" class="${crossed ? "" : "halo "}${tone(t.pnl_usd)}"`);
+        const labelStr = signed(t.pnl_usd), halfW = Math.max(24, labelStr.length * 3.8 + 4);
+        const free = t.pnl_usd > 0 ? t.stop : t.tp1, other = t.pnl_usd > 0 ? t.tp1 : t.stop;
+        const below = free < t.entry_spot, middle = from + wide / 2;
+        const clearOf = (cx, cy, anchor) => {
+          const left = anchor === "start" ? cx : anchor === "end" ? cx - halfW * 2 : cx - halfW;
+          const right = left + halfW * 2;
+          if (left < 2 || right > g.plot - 4 || cy < g.top + 12 || cy > g.top + g.price - 4) return false;
+          if (placedLabels.some((p) => !(right + 4 < p.left || left - 4 > p.right || Math.abs(cy - p.cy) > 14))) return false;
+          const near = chart.bars.filter((b) => {
+            const bx = g.x(b[0] + 2.5);
+            return bx >= left - 6 && bx <= right + 6;
+          });
+          return !near.some((b) => Math.abs(y(b[5]) - (cy - 4)) < 13);
+        };
+        const candidates = [
+          { x: middle, y: y(free) + (below ? 16 : -6), anchor: "middle" },
+          { x: middle, y: y(other) + (below ? -6 : 16), anchor: "middle" },
+          { x: from + wide + 6, y: y(free) + (below ? -4 : 13), anchor: "start" },
+          { x: from - 6, y: y(free) + (below ? -4 : 13), anchor: "end" },
+          { x: middle, y: y(free) + (below ? -4 : 13), anchor: "middle" }
+        ];
+        const pick = candidates.find((c) => clearOf(c.x, c.y, c.anchor)) || candidates[0];
+        const left = pick.anchor === "start" ? pick.x : pick.anchor === "end" ? pick.x - halfW * 2 : pick.x - halfW;
+        placedLabels.push({ left, right: left + halfW * 2, cy: pick.y });
+        const anchorAttr = pick.anchor === "start" ? "" : `text-anchor="${pick.anchor}" `;
+        results += text(pick.x, pick.y, labelStr, `${anchorAttr}class="halo ${tone(t.pnl_usd)}"`);
       }
       if (exit != null) results += line(from, y(t.entry_spot), from + wide, y(exit), 'stroke="var(--text)" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"');
     }
@@ -263,12 +390,14 @@ function drawPrice() {
     }
 
     const body = Math.max(2, Math.min(11, g.slot * 0.64)), at = (minute) => g.x(minute + 2.5);
+    out += `<g class="sweep">`;
     for (const [minute, o, h, l, c] of chart.bars) {
       const colour = c >= o ? "var(--bar-up)" : "var(--bar-down)";
       out += line(at(minute), y(h), at(minute), y(l), `stroke="${colour}"`);
       out += rect(at(minute) - body / 2, y(Math.max(o, c)), body, Math.max(1, Math.abs(y(o) - y(c))), `fill="${colour}"`);
     }
-    out += path(chart.bars.map((b, i) => `${i ? "L" : "M"}${at(b[0]).toFixed(1)},${y(b[5]).toFixed(1)}`).join(""), 'stroke="var(--vwap)" stroke-width="1.5"');
+    out += `</g>`;
+    out += path(chart.bars.map((b, i) => `${i ? "L" : "M"}${at(b[0]).toFixed(1)},${y(b[5]).toFixed(1)}`).join(""), 'class="trace" pathLength="1" stroke="var(--vwap)" stroke-width="1.5"');
     out += results + names;
     for (const signal of signals) {
       const minute = Math.round(minuteOf(chart, signal.signal_ts)), bar = chart.bars.find((b) => b[0] === minute);
@@ -276,36 +405,47 @@ function drawPrice() {
       const up = signal.direction === "CALL" ? 1 : -1;
       out += arrow(at(minute), y(up > 0 ? bar[3] : bar[2]) + up * 6, up, signal.timing === "on_time" ? 'fill="var(--signal)"' : 'fill="var(--surface)" stroke="var(--faint)" stroke-width="1.5"');
     }
-    out += rect(g.plot + 3, y(last[4]) - 11, g.right - 3, 22, 'rx="2" fill="var(--text)"');
-    out += text(g.plot + 10, y(last[4]) + 4.5, num(last[4]), 'style="fill:var(--ground);font-weight:600"');
+
+    /* Current price pill — centered inside the right lane so it never clips on 390px screens. */
+    const pillX = g.plot + 4, pillW = g.right - 4;
+    out += rect(pillX, y(last[4]) - 11, pillW, 22, 'rx="3" fill="var(--text)"');
+    out += text(pillX + pillW / 2, y(last[4]) + 4, num(last[4]), 'text-anchor="middle" style="fill:var(--ground);font-weight:600"');
 
     /* Score: call grows up, put grows down. A bar that was not scored stays empty. */
-    out += text(0, zero - half - 12, "Score", 'class="ink"') + text(g.plot + 10, s(NEEDED) + 4, "9 call", 'class="signal"') + text(g.plot + 10, s(-NEEDED) + 4, "9 put", 'class="signal"') + text(g.plot + 10, zero + 4, "0");
+    out += text(0, zero - half - 14, "Score", 'class="ink"') + text(tickX, s(NEEDED) + 4, "9 call", 'class="signal"') + text(tickX, s(-NEEDED) + 4, "9 put", 'class="signal"') + text(tickX, zero + 4, "0");
+    out += `<g class="sweep">`;
     for (const b of chart.bars) {
       [b[6], b[7]].forEach((v, down) => {
         if (v) out += rect(at(b[0]) - body / 2, down ? zero + 1 : s(v), body, half * v / MOST - (down ? 1 : 0), `fill="var(${v >= NEEDED ? "--signal" : v >= Math.max(b[6], b[7]) ? "--bar-up" : "--bar-down"})"`);
       });
     }
+    out += `</g>`;
     out += line(0, zero, g.plot, zero, 'stroke="var(--control)"');
     for (const v of [NEEDED, -NEEDED]) out += line(0, s(v), g.plot, s(v), 'stroke="var(--signal)" stroke-dasharray="1 4" stroke-linecap="round"');
 
     if (vix.length > 1) {
       const values = vix.map((p) => p[1]), least = Math.min(...values), most = Math.max(...values);
-      const vy = (v) => bottom + 34 + 40 * (most - v) / (most - least || 1);
+      const vy = (v) => bottom + 36 + 40 * (most - v) / (most - least || 1);
       out += text(0, bottom + 24, "VIX", 'class="ink"');
-      out += path(vix.map((p, i) => `${i ? "L" : "M"}${g.x(p[0]).toFixed(1)},${vy(p[1]).toFixed(1)}`).join(""), 'stroke="var(--muted)" stroke-width="1.5"');
-      out += text(g.plot + 10, vy(most) + 4, num(most)) + (most - least > 0.005 ? text(g.plot + 10, vy(least) + 4, num(least)) : "");
-      bottom += 80;
+      out += line(0, bottom + 36, g.plot, bottom + 36, 'class="grid"') + line(0, bottom + 76, g.plot, bottom + 76, 'class="grid"');
+      out += path(vix.map((p, i) => `${i ? "L" : "M"}${g.x(p[0]).toFixed(1)},${vy(p[1]).toFixed(1)}`).join(""), 'class="trace" pathLength="1" stroke="var(--muted)" stroke-width="1.5"');
+      out += text(tickX, vy(most) + 4, num(most)) + (most - least > 0.005 ? text(tickX, vy(least) + 4, num(least)) : "");
+      bottom += 84;
     }
     if (cover) {
       const got = cover.bars.filter((b) => b === "in_time").length, missed = cover.bars.filter((b) => b === "missed").length;
       const first = minuteOf(chart, cover.first_at), fill = { in_time: "var(--bar-down)", missed: "var(--down)", waiting: "var(--raised)" };
       out += text(0, bottom + 24, `Bars in time: ${got} of ${cover.bars.length}`, 'class="ink"');
       if (!g.small) out += text(g.plot, bottom + 24, missed ? `${missed} missed, ${Math.ceil(cover.needed * cover.bars.length)} needed for the day to count` : `${Math.ceil(cover.needed * cover.bars.length)} needed for the day to count`, 'text-anchor="end"');
-      cover.bars.forEach((state, i) => { out += rect(g.x(first + i * 5) + 1, bottom + 34, g.slot - 2, 6, `fill="${fill[state]}"`); });
+      cover.bars.forEach((state, i) => { out += rect(g.x(first + i * 5) + 1, bottom + 34, g.slot - 2, 6, `rx="1" fill="${fill[state]}"`); });
     }
     const picked = chart.bars[cursor];
-    if (picked) out += line(at(picked[0]), g.top, at(picked[0]), height - 22, 'stroke="var(--text)" opacity=".6"');
+    if (picked) {
+      const cx = at(picked[0]);
+      out += line(cx, g.top, cx, height - 24, 'stroke="var(--text)" opacity=".45"');
+      out += `<circle cx="${cx.toFixed(1)}" cy="${y(picked[4]).toFixed(1)}" r="3.5" fill="var(--text)" stroke="var(--surface)" stroke-width="1.5"/>`;
+      out += `<circle cx="${cx.toFixed(1)}" cy="${y(picked[5]).toFixed(1)}" r="2.5" fill="var(--vwap)"/>`;
+    }
     return out;
   });
   drawReadout(chart, vix, trades.length);
@@ -317,7 +457,7 @@ function drawReadout(chart, vix, trades) {
   const near = bar && vix.filter(([minute]) => minute <= bar[0] + 5).pop();
   $("readout").innerHTML = bar
     ? `<b>${minuteTime(chart, bar[0])}</b><span>Open ${num(bar[1])}</span><span>High ${num(bar[2])}</span><span>Low ${num(bar[3])}</span><span>Close ${num(bar[4])}</span><span>VWAP ${num(bar[5])}</span>${
-      bar[6] == null ? `<span>Not scored: ${esc(GATE[bar[8]] || "waiting")}</span>` : `<span>Call ${score(bar[6])}</span><span>Put ${score(bar[7])}</span>`}${near ? `<span>VIX ${num(near[1])}</span>` : ""}`
+      bar[6] == null ? `<span>Not scored: ${esc(GATE[bar[8]] || "waiting")}</span>` : `<span>Call ${scoreCol(bar[6])}</span><span>Put ${scoreCol(bar[7])}</span>`}${near ? `<span>VIX ${num(near[1])}</span>` : ""}`
     : `<b>${selected}, ${day(chart.date)}</b><span>5-minute bars</span>${key(line(0, 6, 14, 6, 'stroke="var(--vwap)" stroke-width="2"'), "VWAP")}${key(arrow(7, 10.5, -1, 'fill="var(--signal)"'), "Signal")}${
       trades ? key(rect(1, 0, 12, 6, 'fill="var(--down)" opacity=".45"') + rect(1, 6, 12, 6, 'fill="var(--up)" opacity=".45"'), "Paper trade, stop to target") : ""}`;
 }
@@ -335,18 +475,51 @@ function drawComponents() {
   }
   const most = Math.max(...Object.values(state.component_max)), lead = today ? leading(state) : "";
   const part = (side, key) => (today ? state[`${side}_components`][key] : null);
-  const track = (side, value, max) => `<div class="${side}${side === lead ? " lead" : ""}" style="width:${100 * max / most}%"><i style="width:${100 * Math.min(1, value / max)}%"></i></div>`;
-  const cell = (v) => `<b class="${v ? "" : "zero"}">${v ? score(v) : v == null ? "–" : "0"}</b>`;
-  const total = (side, name) => {
-    const v = today ? state[`${side}_score`] : null;
-    return `<div class="${v >= NEEDED ? "signal" : side === lead ? "" : "behind"}">${side === "call" ? `${name} <b data-live="call">${score(v)}</b>` : `<b data-live="put">${score(v)}</b> ${name}`}</div>`;
+  const track = (side, key, max) => {
+    const share = Math.min(1, (part(side, key) || 0) / max);
+    return `<div class="${side}${side === lead ? " lead" : ""}" style="width:${100 * max / most}%"><i data-m="part-${side}-${key}" data-to="${share.toFixed(4)}" style="transform:scaleX(${share.toFixed(4)})"></i></div>`;
   };
+  const cell = (v) => `<b class="${v ? "" : "zero"}">${v ? scoreCol(v) : v == null ? "–" : "0"}</b>`;
+  const total = (side, name) => {
+    const v = today ? state[`${side}_score`] : null, figure = `<b data-live="${side}"${v == null ? "" : ` data-n="${v}" data-f="score"`}>${scoreCol(v)}</b>`;
+    return `<div class="${v >= NEEDED ? "signal" : side === lead ? "" : "behind"}">${side === "call" ? `${name} ${figure}` : `${figure} ${name}`}</div>`;
+  };
+  /* The scanner stores by how much one side leads; equal scores lead nowhere. */
+  const ahead = !today || state.edge == null ? "" : state.edge ? `${lead === "put" ? "Put" : "Call"} leads by ${score(state.edge)}` : "Level";
   const plan = today ? state.plan : null, name = plan && (plan.direction === "CALL" ? "call" : "put");
-  $("components").innerHTML = `<div class="sides">${total("call", "Call")}${total("put", "Put")}</div>${
+  const fact = (label, v) => `<div><dt>${label}</dt><dd>${num(v)}</dd></div>`;
+  $("components").innerHTML = `<div class="sides">${total("call", "Call")}<span class="ahead" data-live="ahead">${ahead}</span>${total("put", "Put")}</div>${
     Object.entries(PARTS).map(([key, label]) => {
       const max = state.component_max[key];
-      return `<div class="pair" title="${esc(label)}: at most ${score(max)}">${cell(part("call", key))}${track("call", part("call", key), max)}<span>${label}</span>${track("put", part("put", key), max)}${cell(part("put", key))}</div>`;
-    }).join("")}<dl class="facts plan"><div><dt>${plan ? `Entry if ${name}` : "Entry"}</dt><dd>${num(plan && plan.entry)}</dd></div><div><dt>Stop</dt><dd>${num(plan && plan.stop)}</dd></div><div><dt>Target</dt><dd>${num(plan && plan.tp1)}</dd></div></dl>`;
+      return `<div class="pair" title="${esc(label)}: at most ${score(max)}">${cell(part("call", key))}${track("call", key, max)}<span>${label}</span>${track("put", key, max)}${cell(part("put", key))}</div>`;
+    }).join("")}<div class="plan"><div class="plan-head"><h3>${plan ? `Plan if ${name}` : "Plan"}</h3><span>${plan ? `Target 1 is ${num(plan.rr_tp1)} R away, ATR ${num(plan.atr)}` : "after the first score"}</span></div>
+    <div class="chart" id="plan" role="img"></div>
+    <dl class="facts five">${fact("Stop", plan && plan.stop)}${fact("Entry", plan && plan.entry)}${fact("Target 1", plan && plan.tp1)}${fact("Target 2", plan && plan.tp2)}${fact("Target 3", plan && plan.tp3)}</dl></div>`;
+  drawPlan(plan);
+}
+
+/* The plan for the leading side: stop on the left, the three targets on the right,
+   with the ATR as the unit under the line. */
+function drawPlan(plan) {
+  $("plan").hidden = !plan;
+  if (!plan) return;
+  const up = plan.direction === "CALL" ? 1 : -1, span = Math.abs(plan.tp3 - plan.stop) || 1;
+  put("plan", 46, `Stop ${num(plan.stop)}, entry ${num(plan.entry)}, targets ${num(plan.tp1)}, ${num(plan.tp2)} and ${num(plan.tp3)}`, (width) => {
+    const x = (v) => width * Math.max(0, Math.min(1, up * (v - plan.stop) / span)), base = 26, entry = x(plan.entry);
+    let out = line(0, base, width, base, 'stroke="var(--control)"');
+    out += `<g data-m="plan-risk" data-to="1" style="transform:scaleX(1);transform-origin:${entry.toFixed(1)}px 0">${rect(0, base - 3, entry, 6, 'fill="var(--down)" opacity=".42"')}</g>`;
+    out += `<g data-m="plan-gain" data-to="1" style="transform:scaleX(1);transform-origin:${entry.toFixed(1)}px 0">${rect(entry, base - 3, x(plan.tp1) - entry, 6, 'fill="var(--up)" opacity=".55"')}${rect(x(plan.tp1), base - 3, width - x(plan.tp1), 6, 'fill="var(--up)" opacity=".22"')}</g>`;
+    if (plan.atr > 0 && span / plan.atr < 40) {
+      for (let v = plan.entry - up * plan.atr * Math.floor(up * (plan.entry - plan.stop) / plan.atr + 1e-6); up * (v - plan.tp3) <= 1e-6; v += up * plan.atr) out += line(x(v), base + 6, x(v), base + 11, 'stroke="var(--faint)"');
+      out += text(width, base + 19, "1 mark is 1 ATR", 'text-anchor="end"');
+    }
+    out += line(0.5, base - 9, 0.5, base + 9, 'stroke="var(--down)" stroke-width="1.5"') + line(entry, base - 9, entry, base + 9, 'stroke="var(--text)" stroke-width="1.5"');
+    [plan.tp1, plan.tp2, plan.tp3].forEach((v, i) => {
+      const at = Math.min(width - 0.75, x(v));
+      out += line(at, base - 9, at, base + 9, 'stroke="var(--up)" stroke-width="1.5"') + text(at, 11, String(i + 1), `text-anchor="${i === 2 ? "end" : "middle"}" class="up"`);
+    });
+    return out + text(0, 11, "Stop", 'class="down"') + (entry > 44 && x(plan.tp1) - entry > 26 ? text(entry, 11, "Entry", 'text-anchor="middle" class="ink"') : "");
+  });
 }
 
 /* ---- signals and what became of them ---- */
@@ -359,7 +532,7 @@ function drawOutcomes() {
     ...left.map((key) => [`left out, ${{ late: "found late", target_hit: "target already hit", stop_hit: "stop already hit", no_price: "no ETF price" }[key]}`, timing[key], "left"])].filter((r) => r[1]);
   $("ledger-note").textContent = `${plural(signals, "signal")} since ${data.state.forward_start_utc ? date(data.state.forward_start_utc) : "the start"}`;
   $("outcomes").innerHTML = signals ? `<div class="outcomes" aria-hidden="true">${rows.map(([, n, kind]) => `<i class="${kind}" style="flex-grow:${n}"></i>`).join("")}</div>
-    <div class="legend">${rows.map(([name, n, kind]) => `<span class="${kind}">${n} ${name}</span>`).join("")}${left.length ? "" : `<span class="none">none left out</span>`}</div>` : "";
+    <div class="legend">${rows.map(([name, n, kind]) => `<span class="${kind}">${n} ${name}</span>`).join("")}${left.length ? "" : `<span class="none">0 left out</span>`}</div>` : "";
 }
 
 function drawSignals() {
@@ -369,7 +542,8 @@ function drawSignals() {
     return;
   }
   const trades = Object.fromEntries(live.recent_positions.map((p) => [p.ledger_id, p]));
-  const scores = Object.fromEntries((state.recent_signals || []).map((s) => [s.id, s.score]));
+  const stored = Object.fromEntries((state.recent_signals || []).map((s) => [s.id, s]));
+  const detail = typeof window.signalDetail === "function", unfold = [];
   const chartDate = (symbol) => (data.charts[symbol] || {}).date;
   let shown = "";
   const body = rows.map((s) => {
@@ -382,51 +556,65 @@ function drawSignals() {
     const value = trade && trade.pnl_usd != null ? money(trade.pnl_usd) : none;
     const ends = s.option_ticker && expiry(s.option_ticker) !== day(own) ? `<small title="Expires">${expiry(s.option_ticker)}</small>` : "";
     const icon = `<svg class="arrow" width="11" height="9" aria-hidden="true">${arrow(5.5, up > 0 ? 0 : 9, up, `fill="var(${s.timing === "on_time" ? "--signal" : "--other"})"`)}</svg>`;
-    const mark = scores[s.ledger_id];
+    const mark = (stored[s.ledger_id] || {}).score, wide = detail && unfolded.has(s.ledger_id);
+    if (wide) unfold.push([s, trade, stored[s.ledger_id]]);
+    const fold = detail ? `<td class="fold"><button class="detail" data-key="detail-${s.ledger_id}" data-id="${s.ledger_id}" aria-expanded="${wide}" aria-controls="detail-${s.ledger_id}" title="${wide ? "Hide the details" : "Show the details"}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Details</span></button></td>` : "";
     let out = "";
     if (own !== shown) {
       const done = (live.results || []).filter((r) => sessionDate(r.closed_at) === own);
-      out = `<tr class="date"><th colspan="9" scope="rowgroup">${weekday(`${own}T12:00:00Z`)}${done.length ? `<span>${plural(done.length, "trade")}, ${signed(done.reduce((sum, r) => sum + r.pnl_usd, 0))} USD</span>` : ""}</th></tr>`;
+      out = `<tr class="date"><th colspan="10" scope="rowgroup">${weekday(`${own}T12:00:00Z`)}${done.length ? `<span>${plural(done.length, "trade")}, ${signed(done.reduce((sum, r) => sum + r.pnl_usd, 0))} USD</span>` : ""}</th></tr>`;
       shown = own;
     }
     return `${out}<tr><td class="wide">${clock(s.first_seen_at)}</td><td class="name">${icon}${own === chartDate(s.symbol)
-      ? `<button class="find" data-key="find-${s.ledger_id}" data-etf="${s.symbol}" data-ts="${s.signal_ts}" title="Show in the chart">${name}</button>` : name}${ends}</td><td class="wide num">${score(mark)}</td><td class="wide num">${found}</td><td class="what">${what}</td><td class="wide num">${num(s.vix, 1)}</td><td class="quote num">${quote}${trade && trade.exit_bid != null ? `<span class="narrow">, sold ${sold}</span>` : ""}</td><td class="wide num">${sold}</td><td class="result num">${value}</td><td class="meta">${clock(s.first_seen_at)}, score ${score(mark)}, found after ${found}, VIX ${num(s.vix, 1)}</td></tr>`;
+      ? `<button class="find" data-key="find-${s.ledger_id}" data-etf="${s.symbol}" data-ts="${s.signal_ts}" title="Show in the chart">${name}</button>` : name}${ends}</td><td class="wide num">${scoreCol(mark)}</td><td class="wide num">${found}</td><td class="what">${what}</td><td class="wide num">${num(s.vix, 1)}</td><td class="quote num">${quote}${trade && trade.exit_bid != null ? `<span class="narrow">, sold ${sold}</span>` : ""}</td><td class="wide num">${sold}</td><td class="result num">${value}</td><td class="meta">${clock(s.first_seen_at)}, score ${scoreCol(mark)}, found after ${found}, VIX ${num(s.vix, 1)}</td>${fold}</tr>${
+      wide ? `<tr class="unfolded" id="detail-${s.ledger_id}"><td colspan="10">${window.signalDetail(s, trade, stored[s.ledger_id])}</td></tr>` : ""}`;
   }).join("");
-  const heads = [["Time"], ["Signal"], ["Score", 1], ["Found after", 1], ["What happened"], ["VIX", 1], ["Bid / ask", 1], ["Sold", 1], ["Result, USD", 1]];
+  const heads = [["Time"], ["Signal"], ["Score", 1], ["Found after", 1], ["What happened"], ["VIX", 1], ["Bid / ask", 1], ["Sold", 1], ["Result, USD", 1], ...(detail ? [["", 1]] : [])];
   const count = live.recent_signals.length;
   $("signals").innerHTML = `<table><thead><tr>${heads.map(([h, right]) => `<th scope="col"${right ? ' class="num"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>${
-    count > ROWS ? `<button class="more" data-key="more" aria-expanded="${all}">${all ? `Show the last ${ROWS}` : `Show the last ${count}`}</button>` : ""}`;
+    count > ROWS ? `<button class="more" data-key="more" aria-expanded="${all}">${all ? `Show the last ${ROWS}` : `Show all ${count}`}</button>` : ""}`;
+  for (const row of unfold) window.drawSignalDetail(...row);
 }
 
 /* ---- paper results ---- */
 
 function drawResults() {
   const rows = data.live.results || [], paper = data.live.paper, values = rows.map((r) => r.pnl_usd);
-  $("results-note").textContent = rows.length ? `${plural(rows.length, "trade")}${paper.unpriced ? `, ${paper.unpriced} without an exit price` : ""}` : "";
+  const keyMark = `<span class="key"><svg width="14" height="10" aria-hidden="true">${line(0, 5, 14, 5, 'stroke="var(--text)" stroke-width="2"')}</svg>Running total</span>`;
+  $("results-note").className = "meta-key";
+  $("results-note").innerHTML = rows.length
+    ? `${keyMark}<span>${plural(rows.length, "trade")}${paper.unpriced ? `, ${paper.unpriced} without an exit price` : ""}</span>`
+    : "";
   $("results-facts").innerHTML = [["Total, USD", rows.length ? money(paper.total_usd_one_contract) : "–"], ["Won", rows.length ? `${values.filter((v) => v > 0).length} of ${rows.length}` : "–"],
     ["Average", rows.length ? signed(paper.total_usd_one_contract / rows.length) : "–"], ["Lowest", rows.length ? signed(Math.min(...values)) : "–"]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
   const pair = data.live.beside_same_day;
   $("beside").innerHTML = pair.pairs ? `The same ${plural(pair.pairs, "trade")} in the contract that expires the same day: ${money(pair.same_day_usd)}. In the next expiry: ${money(pair.next_day_usd)}.` : "";
   /* As tall as the panel beside it allows. */
   const own = $("results").parentElement, beside = [$("ledger"), $("conditions")].find((el) => el.offsetTop === own.offsetTop);
-  const height = beside ? Math.max(180, Math.min(520, beside.offsetHeight - own.offsetHeight + $("results").offsetHeight)) : 220, foot = 24;
+  const height = beside ? Math.max(196, Math.min(520, beside.offsetHeight - own.offsetHeight + $("results").offsetHeight)) : 220, topPad = 14, foot = 24;
   put("results", height, rows.length ? `Running paper result ${num(paper.total_usd_one_contract)} USD after ${plural(rows.length, "trade")}` : "No closed paper trades yet", (width) => {
-    const plot = width - 46, every = rows.flatMap((r) => [r.pnl_usd, r.running_usd]);
+    const plot = width - 48, every = rows.flatMap((r) => [r.pnl_usd, r.running_usd]);
     let low = Math.min(0, ...every), high = Math.max(0, ...every);
     if (!rows.length) { low = -100; high = 100; }
-    const pad = (high - low) * 0.08; low -= low < 0 ? pad : 0; high += high > 0 ? pad : 0;
-    const y = (v) => 6 + (height - foot - 6) * (high - v) / (high - low);
-    const slot = plot / Math.max(rows.length, 10), x = (i) => (i + 0.5) * slot;
+    const rawPad = (high - low) * 0.14 || 20;
+    low -= low < 0 ? rawPad : 0;
+    high += high > 0 ? rawPad : 0;
+    const ticks = steps(low, high, Math.max(3, Math.round(height / 64)));
+    if (ticks.length) {
+      low = Math.min(low, ticks[0]);
+      high = Math.max(high, ticks[ticks.length - 1]);
+    }
+    const y = (v) => topPad + (height - foot - topPad) * (high - v) / (high - low);
+    const slot = plot / Math.max(rows.length, 6), x = (i) => (i + 0.5) * slot;
     let out = "";
-    for (const v of steps(low, high, Math.max(3, Math.round(height / 60)))) out += line(0, y(v), plot, y(v), 'class="grid"') + text(plot + 10, y(v) + 4, Math.abs(v) < 1e-6 ? "0" : signed(v, 0));
+    for (const v of ticks) out += line(0, y(v), plot, y(v), 'class="grid"') + text(plot + 8, y(v) + 4, Math.abs(v) < 1e-6 ? "0" : signed(v, 0));
     out += line(0, y(0), plot, y(0), 'stroke="var(--other)"');
     if (!rows.length) return out;
-    const bar = Math.max(1, Math.min(18, slot * 0.6));
-    rows.forEach((r, i) => { out += rect(x(i) - bar / 2, y(Math.max(r.pnl_usd, 0)), bar, Math.max(1, Math.abs(y(r.pnl_usd) - y(0))), `fill="var(${r.pnl_usd >= 0 ? "--up" : "--down"})" opacity=".6"`); });
+    const bar = Math.max(2, Math.min(22, slot * 0.48));
+    rows.forEach((r, i) => { out += rect(x(i) - bar / 2, y(Math.max(r.pnl_usd, 0)), bar, Math.max(1, Math.abs(y(r.pnl_usd) - y(0))), `rx="1" fill="var(${r.pnl_usd >= 0 ? "--up" : "--down"})" opacity=".65"`); });
     out += path(rows.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r.running_usd).toFixed(1)}`).join(""), 'stroke="var(--text)" stroke-width="2"');
-    const end = rows.length - 1;
-    out += `<circle cx="${x(end).toFixed(1)}" cy="${y(rows[end].running_usd).toFixed(1)}" r="3.5" fill="var(--text)"/>`;
-    if (x(end) < plot - 60) out += text(x(end) + 10, y(rows[end].running_usd) + 4, "running total", 'class="halo muted"');
+    const end = rows.length - 1, ex = x(end), ey = y(rows[end].running_usd);
+    out += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="3.5" fill="var(--text)" stroke="var(--surface)" stroke-width="1.5"/>`;
     let shown = "", edge = -99;
     rows.forEach((r, i) => {
       const label = date(r.closed_at);
@@ -449,19 +637,27 @@ function drawRule() {
   $("rule-note").textContent = waiting ? `Counting starts ${weekday(rule.starts_at)}, ${clock(rule.starts_at)}. Judged only at the four marks.`
     : `${name}. ${plural(done, "counted session")}${rule.not_counted.length ? `, ${rule.not_counted.length} not counted` : ""}. ${rule.meaning}`;
   put("rule", 86, `${done} of ${total} sessions counted`, (width) => {
-    const slot = width / total, small = width < 640, base = 56, bar = Math.max(1, Math.min(2, slot * 0.45));
+    const slot = width / total, small = width < 640, narrow = width < 480, base = 56, bar = Math.max(1, Math.min(2, slot * 0.45));
     let out = "";
     for (let i = 1; i <= total; i += 1) {
       const tall = looks.includes(i) ? 0 : i % 10 ? 12 : 20;
       if (tall) out += rect(i * slot - bar, base - tall, bar, tall, `fill="var(${i <= done ? "--text" : "--control"})"`);
     }
     if (rule.starts_at && done < 12 && 40 * slot > 190) out += text(0, 13, "Start", 'class="ink"') + text(0, 76, `${date(rule.starts_at)} ${rule.starts_at.slice(0, 4)}`);
+    let lastBottomEdge = -99;
     for (const look of looks) {
       const at = look * slot - 1;
       out += line(at, 22, at, base, `stroke="var(${results[look] || look > done ? "--muted" : "--text"})" stroke-width="2"`);
       const label = small ? `${look}` : look === 40 ? "40, can only stop" : `${look} sessions`;
       const due = rule.due[look], below = results[look] || (due ? `${small ? "" : "from "}${day(due)}${small ? "" : ` ${due.slice(0, 4)}`}` : "");
-      out += text(at, 13, label, 'text-anchor="end" class="ink"') + text(at, 76, below, 'text-anchor="end"');
+      const anchor = narrow && look < 240 ? "middle" : "end";
+      const lx = narrow && look === 40 ? Math.max(24, at) : at;
+      out += text(lx, 13, label, `text-anchor="${anchor}" class="ink"`);
+      const estLeft = anchor === "middle" ? lx - below.length * 3.2 : lx - below.length * 6.4;
+      if (!narrow || estLeft > lastBottomEdge + 6 || look === 240) {
+        out += text(lx, 76, below, `text-anchor="${anchor}"`);
+        lastBottomEdge = anchor === "middle" ? lx + below.length * 3.2 : lx;
+      }
     }
     return done ? out + (looks.some((l) => Math.abs(l - done) * slot < 90) ? "" : text(done * slot, 76, `${done} counted`, 'text-anchor="middle" class="ink"')) : out;
   });
@@ -470,8 +666,9 @@ function drawRule() {
 function drawChannels() {
   const channels = data.live.channels;
   $("channels-note").textContent = channels ? `checked ${clock(channels.at)}` : "";
-  $("channels").innerHTML = channels ? channels.rows.map(([name, state, detail]) => `<li><b>${esc(name)}</b><span class="${STATE[state][1]}">${STATE[state][0]}</span><small>${esc(detail)}</small></li>`).join("")
+  $("channels").innerHTML = channels ? channels.rows.map(([name, state, detail]) => `<li><b>${esc(name)}</b><span class="ch-state ${STATE[state][1]}">${STATE[state][0]}</span><small>${esc(detail)}</small></li>`).join("")
     : `<li class="faint">The first check runs right after the start.</li>`;
+  if (typeof window.drawBars === "function") window.drawBars();
 }
 
 /* ---- page ---- */
@@ -491,23 +688,31 @@ function drawStatus() {
   $("alert").classList.toggle("soft", !stopped && !live.errors.length);
   const held = live.open_positions, value = openValue(held);
   document.title = held.length ? `${value == null ? "Open" : signed(value)} · ${held.length === 1 ? contract(held[0].option_ticker) : `${held.length} open`} · SubMOA` : "SubMOA";
-  $("notes").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. Running figures are not a verdict. SubMOA ${live.version}.`;
+  $("notes-line").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. Running figures are not a verdict. SubMOA ${live.version}.`;
+  /* The notes the scanner and the paper trades store with their figures, word for word. */
+  const notes = [...(live.note ? [live.note] : []), ...(state.notes || [])], list = notes.map((note) => `<li>${esc(note)}</li>`).join("");
+  $("notes-more").hidden = !notes.length;
+  $("notes-count").textContent = `Notes stored with the figures (${notes.length})`;
+  if ($("notes-list").innerHTML !== list) $("notes-list").innerHTML = list;
+  mark("status");
 }
 
 /* One panel that cannot be drawn must not take the others with it. */
 const run = (parts) => { for (const part of parts) { try { part(); } catch (error) { console.error(part.name, error); } } };
-const drawSelected = () => run([drawRulers, drawComponents, drawPrice]);
+/* The readings, the ledger in R and the side tests are drawn by instruments.js. */
+const extra = (name) => (typeof window[name] === "function" ? [window[name]] : []);
+const drawSelected = () => moving(() => run([drawRulers, drawComponents, drawPrice, ...extra("drawReadings")]));
 
 function draw() {
-  $("main").hidden = false;
-  const figures = () => new Map([...document.querySelectorAll("[data-live]")].map((el) => [el.dataset.live, el]));
-  const before = new Map([...figures()].map(([key, el]) => [key, el.textContent]));
-  room = 0;
-  run([drawStatus, drawState, drawRulers, drawComponents, drawPrice, drawOutcomes, drawSignals, drawResults, drawRule, drawChannels]);
-  /* Two open positions make the left column taller; the chart takes up the rest. */
-  room = Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("price").getBoundingClientRect().bottom);
-  if (room > 8) run([drawPrice]); else room = 0;
-  for (const [key, el] of figures()) if (before.has(key) && before.get(key) !== el.textContent) el.classList.add("fresh");
+  if ($("loading")) $("loading").hidden = true;
+  if ($("main").hidden) { $("main").hidden = false; phase("rulers", "enter", 900); }
+  moving(() => {
+    room = 0;
+    run([drawStatus, drawState, drawRulers, drawComponents, drawPrice, ...extra("drawReadings"), drawOutcomes, drawSignals, drawResults, ...extra("drawSideTests"), ...extra("drawLedger"), drawRule, drawChannels]);
+    /* Two open positions make the left column taller; the chart takes up the rest. */
+    room = Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("price").getBoundingClientRect().bottom);
+    if (room > 8) run([drawPrice]); else room = 0;
+  });
 }
 
 async function refresh() {
@@ -521,6 +726,7 @@ async function refresh() {
   try {
     files = await Promise.all([get("/sniper_state.json"), get("/live_paper.json"), get("/chart.json", "{}")]);
   } catch (error) {
+    if ($("loading")) $("loading").hidden = true;
     $("alert").classList.toggle("soft", error.message === "starting");
     $("alert").textContent = error.message === "starting" ? "SubMOA has just started. The first figures appear in a few seconds."
       : "SubMOA is not answering. Start it with: submoa start";
@@ -533,6 +739,7 @@ async function refresh() {
   const focused = document.activeElement && document.activeElement.dataset.key;
   const [state, live, charts] = files.map((file) => JSON.parse(file));
   data = { state, live, charts };
+  if (session().open) phase("status", "beat", 900);
   if (!chosen && live.open_positions.length && !live.open_positions.some((p) => p.symbol === selected)) selected = live.open_positions[0].symbol;
   draw();
   if (focused) focusOn(ETFS.includes(focused) ? selected : focused);
@@ -558,7 +765,17 @@ $("rulers").addEventListener("keydown", (event) => {
 $("signals").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  if (button.dataset.key === "more") { all = !all; run([drawSignals, drawResults]); focusOn("more"); return; }
+  if (button.dataset.key === "more") { all = !all; moving(() => run([drawSignals, drawResults])); focusOn("more"); return; }
+  if (button.classList.contains("detail")) {
+    const id = Number(button.dataset.id);
+    const opened = !unfolded.delete(id);
+    if (opened) unfolded.add(id);
+    moving(() => run([drawSignals, drawResults]));
+    const box = opened && document.querySelector(`#detail-${id} .unfold`);
+    if (box) box.classList.add("just");
+    focusOn(button.dataset.key);
+    return;
+  }
   choose(button.dataset.etf);
   const chart = data.charts[selected], minute = Math.round(minuteOf(chart, button.dataset.ts));
   point(chart.bars.findIndex((b) => b[0] === minute));

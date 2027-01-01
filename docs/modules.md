@@ -124,7 +124,7 @@ the exit decides more than the entry:
 All four are before costs; the table above says what a bp weighs.
 `worst_bp` is stored beside them: the largest move against the entry
 before the end, whatever the stop did. Entries closed before release
-2.4.0 have neither figure, and none is worked out for them afterwards.
+2.5.0 have neither figure, and none is worked out for them afterwards.
 
 **How to read the small stop.** It loses often and small and wins seldom
 and large: on past sessions 14% of 5-minute entries and 24% of
@@ -175,7 +175,7 @@ the paper trade and the chart are already done.
   bar in five; past sessions use all of them.
 - **If Yahoo refuses the 1-minute bars,** that ledger waits an hour. The
   scan is not slowed or paused.
-- **1-minute bars are off unless asked for.** From release 2.4.0 they
+- **1-minute bars are off unless asked for.** From release 2.5.0 they
   are fetched only with `MINUTE_BARS=on` in `live_data/settings.env`.
   On past sessions they added noise and nothing else, and live they see
   one bar in five.
@@ -364,7 +364,7 @@ The question was fixed before any result: at a half-hour mark, is there a
 label, known at that moment, under which following the day's move pays
 and outside which it does not? 6,936 decision points in the 317
 sessions of part A that had a reading, every half hour from 10:00 to
-15:00, SPY and QQQ. (Until release 2.4.0 this page said 8,214, which is
+15:00, SPY and QQQ. (Until release 2.5.0 this page said 8,214, which is
 the count with part C added; every figure in the table was always part A
 alone.) The result is the move in the day's
 direction from the next bar to 10 minutes before the close.

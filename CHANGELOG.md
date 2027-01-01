@@ -12,7 +12,35 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
-## 2.4.0
+## 2.6.0
+
+- Premium R snapshots also record the implied volatility solved from the
+  option's own price (mid of bid and ask, Black-Scholes, bisection), because
+  Yahoo's IV field reads about 5% on the ETFs where the market implied
+  27–37%. Definition `solved_iv_v1_2027-01-04`, from the first session after
+  the merge; earlier snapshots get nothing.
+- The value is stored under two clocks, trading minutes and calendar time,
+  each named on the row. The trading clock counts nights and weekends as
+  zero, so it overstates a next-day or weekend value as much as the
+  calendar clock understates it.
+- `premium_r_solved_iv`, a new column, values the exit at the solved IV. It
+  is an annotation beside `premium_r` and is never pooled with it.
+- The option's last trade time and the spot quote time are stored
+  separately when Yahoo gives them.
+- Every existing premium field, the headline premium R, signals, paper
+  trades, the pass or fail rule and scoring are unchanged.
+- The live space takes no premium snapshots, so the new column stays empty
+  there. The figures come from the main forward ledger.
+- `index_test.py`: a separate test of the SPY, QQQ and IWM signals in the
+  main forward ledger, judged at 80, 160 and 240 counted sessions from
+  2027-01-04. It reads the ledger and changes nothing. Rules:
+  `docs/audits/index-etf-test-2026-12-30.md`.
+- `docs/strategy-search.md`: ideas 28 to 39 (eleven published Pine
+  scripts and unusual option volume). None holds.
+  `docs/audits/pine-reviews-audit-2027-01-01.md` says what each of those
+  tests could and could not rule out.
+
+## 2.5.0
 
 - The module ledger stores a fourth result for every entry: a stop half
   an ATR away, no target, held to the end (`bp_run`), and the largest
@@ -29,6 +57,28 @@ number says which software was running.
   so far, with the checks that were run.
 - `docs/modules.md` gave 8,214 decision points for the trend-day table;
   the table is part A alone, 6,936.
+
+## 2.4.0
+
+- The live page draws every reading the scanner stores. A new section,
+  **Readings behind the score**, shows the price among its twelve levels
+  and one small instrument for each reading of the scored bar.
+- **Score by condition** says which side leads and draws the plan as a
+  ruler from the stop to the three targets, with the ATR as its unit.
+- **Signals in R** draws how far each signal went against and in favour
+  and where it closed, and the option's return against the ETF's move.
+- **Side tests** lists A to J with how many signals met each, how many
+  did not and how many are not known, then the option-price estimate.
+- A signal's row unfolds to its own ruler in R, its score by condition,
+  the option quote and its side tests. Data channels show the price bars
+  of each ETF. The notes stored with the figures are under the page.
+- Motion shows change only: figures count, needles glide, a chart is
+  drawn once. "Reduce motion" in the system switches it off.
+- Layout, tablet and phone views and the setup table were tidied.
+- A test keeps the signal line and the chop mark on the page equal to
+  the scanner's own settings.
+- Display only. Signals, paper trades, the pass or fail rule and scoring
+  are unchanged.
 
 ## 2.3.1
 

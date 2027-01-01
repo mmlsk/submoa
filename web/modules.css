@@ -1,38 +1,189 @@
-/* The module ledger section. Uses the page's colours; its own layout, so
-   the signal table's rules do not reach it. */
-.modules { grid-column: 1 / -1; order: 6; position: relative; min-width: 0; margin-top: calc(16px - var(--gap, 0px));
-  background: var(--surface); border-radius: var(--radius-panel, 4px); padding: 18px 20px 20px; }
-.modules[hidden] { display: none; }
-.modules h3 { margin: 26px 0 8px; font-size: 14px; font-weight: 500; color: var(--muted); }
-.modules .frames { display: inline-flex; gap: 2px; margin-bottom: 10px; padding: 2px; background: var(--raised); border-radius: var(--radius-control, 4px); }
-.modules .frames button { appearance: none; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px;
-  min-height: 32px; padding: 0 14px; border-radius: calc(var(--radius-control, 4px) - 1px); cursor: pointer; }
-.modules .frames button:hover { color: var(--text); }
-.modules .frames button[aria-selected="true"] { background: var(--control); color: var(--text); }
-.modules .frames button:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; }
-.modules .grid { overflow-x: auto; }
-.modules .row { display: grid; grid-template-columns: minmax(170px, 1.5fr) 72px 72px 84px repeat(4, minmax(136px, 1fr)); align-items: center;
-  column-gap: 16px; min-height: 38px; min-width: 1060px; border-top: 1px solid var(--rule); color: var(--muted); }
-.modules .row.top { min-height: 32px; border-top: 0; color: var(--faint); font-size: 13px; }
-.modules .row > span:first-child { color: var(--text); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.modules .row.top > span:first-child { color: var(--faint); font-weight: 400; }
-.modules .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.modules .num small { display: inline-block; min-width: 56px; margin-left: 8px; color: var(--faint); font-size: 13px; text-align: right; }
-.modules .num.up { color: var(--up); } .modules .num.down { color: var(--down); }
-.modules ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 32px; }
-.modules li { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--rule); }
-.modules li b { font-weight: 500; }
-.modules li span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.modules li small, .modules .key { color: var(--faint); font-size: 13px; }
-.modules .key { margin: 22px 0 0; max-width: 96ch; }
-.modules .empty { padding: 6px 0 4px; color: var(--muted); max-width: 62ch; }
-@media (max-width: 1180px) {
-  .modules .row { grid-template-columns: minmax(150px, 1.5fr) 64px 64px repeat(4, minmax(120px, 1fr)); column-gap: 12px; min-width: 830px; }
-  .modules .wide { display: none; }
-  .modules .num small { min-width: 44px; margin-left: 6px; }
+/* The module ledger section. Shares the page's tokens and hairline frame;
+   uses its own grid table so signal table rules never collide with it. */
+.modules {
+  grid-column: 1 / -1;
+  order: 9;
 }
-@media (max-width: 720px) {
-  .modules { padding: 16px; }
-  .modules .row { grid-template-columns: minmax(184px, 1.4fr) 60px 64px repeat(4, minmax(128px, 1fr)); min-width: 920px; }
+.modules[hidden] { display: none; }
+.modules h3 {
+  margin: 24px 0 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.modules .frames {
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 4px;
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+.modules .frames:empty { display: none; }
+.modules .frames button {
+  appearance: none;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-mark);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+}
+.modules .frames button:hover { color: var(--text); }
+.modules .frames button[aria-selected="true"] {
+  background: var(--raised);
+  border-color: var(--control);
+  color: var(--text);
+}
+
+.modules .grid { overflow-x: auto; }
+.modules .row {
+  display: grid;
+  grid-template-columns: minmax(176px, 1.5fr) 68px 68px 80px repeat(4, minmax(136px, 1fr));
+  align-items: center;
+  column-gap: 16px;
+  min-height: 40px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 14px;
+  transition: background-color 120ms var(--ease);
+}
+.modules .row:not(.top):hover { background: var(--hover); }
+.modules .row.top {
+  min-height: 32px;
+  border-top: 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+.modules .row > span:first-child {
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modules .row.top > span:first-child { color: var(--faint); font-weight: 400; }
+.modules .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.modules .measure {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0;
+}
+.modules .star-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  margin-left: 4px;
+  flex: none;
+}
+.modules .star { display: block; width: 10px; height: 10px; }
+.modules .num small {
+  display: inline-block;
+  min-width: 48px;
+  margin-left: 8px;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: right;
+}
+.modules .num.up { color: var(--up); }
+.modules .num.down { color: var(--down); }
+
+.modules ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px 32px;
+}
+.modules li {
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  max-width: 72ch;
+}
+.modules li b { font-weight: 500; font-size: 14px; }
+.modules li span {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.modules li small { color: var(--faint); font-size: 12px; line-height: 1.4; }
+.modules .key {
+  margin: 20px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--faint);
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 82ch;
+}
+.modules .empty {
+  margin: 0;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 62ch;
+}
+
+@media (max-width: 1024px) {
   .modules .wide { display: none; }
+  .modules .row {
+    grid-template-columns: minmax(132px, 1.3fr) 48px 52px repeat(4, minmax(108px, 1fr));
+    column-gap: 12px;
+    font-size: 13px;
+  }
+  .modules .num small { min-width: 40px; margin-left: 4px; }
+}
+
+@media (max-width: 680px) {
+  .modules .grid { overflow-x: visible; }
+  .modules .row.top { display: none; }
+  .modules .row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px 0;
+    min-height: 0;
+  }
+  .modules .row:not(.top):hover { background: none; }
+  .modules .row > span:first-child { grid-column: 1; }
+  .modules .stat-entries { display: none; }
+  .modules .stat-wins { grid-column: 2; font-size: 13px; color: var(--muted); }
+  .modules .stat-wins::before { content: attr(data-entries) " · "; color: var(--faint); }
+  .modules .measure {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: left;
+  }
+  .modules .measure::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--faint);
+  }
+  .modules .measure-val { display: inline-flex; align-items: center; }
+  .modules .star-slot { width: auto; margin-left: 4px; }
+  .modules .num small {
+    display: block;
+    min-width: 0;
+    margin-left: 0;
+    text-align: left;
+  }
 }

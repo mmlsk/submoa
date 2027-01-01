@@ -62,6 +62,42 @@ account so no FX leg), XTB markup-adjusted as a comparison (0.25%
 on buy and sell), and IV-shock scenarios (exit IV -/+ 5 vol
 points). The headline stays the continuity series; scenarios are
 stored in their own columns.
+
+Solved implied volatility (approved 2027-01-01; definition
+solved_iv_v1_2027-01-04, recording from SOLVED_IV_START_DATE, the
+first session strictly after the merge; that date is the owner's
+decision). Yahoo's impliedVolatility field is unusable for the ETFs'
+short-dated contracts (about 5% where the market implied 27-37%,
+strategy review 2026-12-31). From the start date each snapshot that
+has a picked contract also records the volatility solved back from
+the option's own price: bisection on bs_price between 0.1% and
+500%, stopping when the interval is under 1e-6. The price is the
+mid of bid and ask, only when both are above zero and not crossed;
+there is no last-price fallback (its time is not synchronous with
+the spot). Spot is the chain's quote, else the signal entry,
+labelled. The time is the fetch time, when the quote was taken.
+A price at or below the 0.1% price (including below intrinsic)
+records below_floor, at or above the 500% price above_ceiling, with
+no value. Under 15 regular-session minutes left records unknown.
+The value is recorded under two clocks, each labelled:
+  - trading: regular-session minutes left to the expiry-day close
+    divided by 252 x 390 (holidays and early closes from
+    live_forward). It gives overnight and weekend variance zero
+    weight, so a next-day or over-weekend value is overstated by
+    it, as the calendar clock understates it. No overnight weight
+    is invented.
+  - calendar: seconds to 16:00 ET on expiry day / 365 days, the
+    clock the headline already uses (headline_iv_clock).
+Neither is on the scale of VIX or of Yahoo's field; never pool or
+compare them. At outcome a new parallel, premium_r_solved_iv, uses
+the same model as the headline (buy at ask, minus half the spread)
+with the exit valued at the trading-clock solved IV on the trading
+clock. It is an annotation in its own column, never pooled with the
+headline premium R. Every existing key, the headline, the Tier-1
+scenarios and DEFINITION_VERSION are unchanged; earlier snapshots
+get no new keys (no backfill). The option's last trade time and the
+spot quote time are stored separately when the chain gives them:
+Yahoo gives no bid/ask timestamp, and its option quotes lag.
 """
 import math
 from datetime import date, datetime, time, timedelta, timezone
@@ -71,6 +107,17 @@ ET = ZoneInfo("America/New_York")
 START_DATE = date(2026, 12, 28)  # first session recorded; no backfill
 TIER1_START_DATE = date(2026, 12, 30)
 DEFINITION_VERSION = "premium_r_tier1_v3_2026-12-30"
+# Solved IV (see header). The start date is the owner's decision:
+# the first session strictly after the merge date.
+SOLVED_IV_START_DATE = date(2027, 1, 4)
+SOLVED_IV_DEFINITION = "solved_iv_v1_2027-01-04"
+SOLVED_IV_LOW, SOLVED_IV_HIGH = 0.001, 5.0
+SOLVED_IV_TOLERANCE = 1e-6
+SOLVED_IV_MAX_ITERATIONS = 100
+SOLVED_IV_MIN_MINUTES = 15
+TRADING_MINUTES_PER_YEAR = 252 * 390
+TRADING_CLOCK = "trading_minutes_252x390"
+CALENDAR_CLOCK = "calendar_365d_to_1600_et"
 # Main execution venue from 2026-12-29 (Mateusz): Freedom24,
 # Smart tariff, USD account. US stock options: USD 0.65 per
 # contract, no per-order commission (fee schedule effective
@@ -287,9 +334,187 @@ def pick_contract(chain, direction, entry):
     return min(contracts, key=lambda c: abs(float(c["strike"]) - entry))
 
 
+def _session_calendar():
+    """(is_session_day, close_minutes, label) from live_forward.
+
+    Imported lazily: live_forward imports this module. If that import
+    fails the clock falls back to weekdays with a 16:00 close and says
+    so in its label, never silently.
+    """
+    try:
+        import live_forward as lf
+        return (lambda d: d.weekday() < 5 and d not in lf.MARKET_HOLIDAYS,
+                lf.session_close_minutes, TRADING_CLOCK)
+    except Exception:
+        return (lambda d: d.weekday() < 5, lambda d: 16 * 60,
+                TRADING_CLOCK + "_weekday_fallback")
+
+
+def trading_minutes_left(expiry_date_str, at_et, calendar=None):
+    """Regular-session minutes from at_et to the expiry-day close.
+
+    Sessions open 09:30 ET and close at 16:00 (13:00 on early-close
+    days). Nights, weekends and holidays count zero. Returns
+    (minutes, clock label).
+    """
+    is_session, close_minutes, label = calendar or _session_calendar()
+    at_et = at_et.astimezone(ET)
+    expiry = date.fromisoformat(expiry_date_str)
+    now_min = at_et.hour * 60 + at_et.minute + at_et.second / 60.0 \
+        + at_et.microsecond / 60e6
+    minutes, day = 0.0, at_et.date()
+    while day <= expiry:
+        if is_session(day):
+            open_min, close_min = 9 * 60 + 30, close_minutes(day)
+            start = max(open_min, now_min) if day == at_et.date() \
+                else open_min
+            minutes += max(close_min - start, 0.0)
+        day += timedelta(days=1)
+    return minutes, label
+
+
+def solve_iv(direction, price, spot, strike, years_to_expiry, rate=0.0):
+    """Implied volatility from an option price by bisection on bs_price.
+
+    Returns (iv, status): status 'ok' with the volatility rounded to
+    six places, or None with 'below_floor' (price at or below the
+    SOLVED_IV_LOW price, which includes below intrinsic),
+    'above_ceiling' (at or above the SOLVED_IV_HIGH price) or
+    'unknown' (unusable inputs).
+    """
+    if price is None or spot is None or strike is None \
+            or years_to_expiry is None or years_to_expiry <= 0 \
+            or price <= 0 or spot <= 0 or strike <= 0:
+        return None, "unknown"
+    low, high = SOLVED_IV_LOW, SOLVED_IV_HIGH
+    if price <= bs_price(direction, spot, strike, years_to_expiry, low,
+                         rate=rate):
+        return None, "below_floor"
+    if price >= bs_price(direction, spot, strike, years_to_expiry,
+                         high, rate=rate):
+        return None, "above_ceiling"
+    for _ in range(SOLVED_IV_MAX_ITERATIONS):
+        if high - low <= SOLVED_IV_TOLERANCE:
+            break
+        middle = (low + high) / 2.0
+        if bs_price(direction, spot, strike, years_to_expiry, middle,
+                    rate=rate) < price:
+            low = middle
+        else:
+            high = middle
+    return round((low + high) / 2.0, 6), "ok"
+
+
+def _epoch_utc(value):
+    try:
+        return datetime.fromtimestamp(float(value),
+                                      timezone.utc).isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _solved_iv_fields(chain_result, snap, direction, entry, fetched_at,
+                      calendar=None):
+    """Solved-IV annotation keys for a snapshot with a picked contract."""
+    chain = (chain_result.get("options") or [{}])[0]
+    contract = pick_contract(chain, direction, entry) or {}
+    quote = chain_result.get("quote") or {}
+    at_et = fetched_at.astimezone(ET)
+    rate = snap.get("risk_free_rate") or 0.0
+    fields = {
+        "solved_iv_definition": SOLVED_IV_DEFINITION,
+        "headline_iv_clock": CALENDAR_CLOCK,
+        "solved_iv_at_et": at_et.isoformat(),
+        "option_last_trade_utc": _epoch_utc(contract.get("lastTradeDate")),
+        "spot_quote_time_utc": _epoch_utc(quote.get("regularMarketTime")),
+        "solved_iv_rate": rate,
+        "solved_iv_price": None, "solved_iv_price_source": None,
+        "solved_iv_spot": None, "solved_iv_spot_source": None,
+        "solved_iv_trading": None, "solved_iv_trading_bid": None,
+        "solved_iv_trading_ask": None,
+        "solved_iv_trading_status": "unknown",
+        "solved_iv_trading_clock": None,
+        "solved_iv_trading_minutes_left": None,
+        "solved_iv_trading_years": None,
+        "solved_iv_calendar": None,
+        "solved_iv_calendar_status": "unknown",
+        "solved_iv_calendar_clock": CALENDAR_CLOCK,
+        "solved_iv_calendar_years": None,
+        "solved_iv_reason": None,
+    }
+    bid, ask = snap.get("bid"), snap.get("ask")
+    if bid is None or ask is None or bid <= 0 or ask <= 0:
+        fields["solved_iv_reason"] = "no bid and ask above zero"
+        return fields
+    if bid > ask:
+        fields["solved_iv_reason"] = "crossed quote"
+        return fields
+    spot, spot_source = snap.get("spot"), "chain_quote"
+    if not spot:
+        spot, spot_source = entry, "signal_entry"
+    mid = (bid + ask) / 2.0
+    minutes, clock = trading_minutes_left(snap["expiry_date"], at_et,
+                                          calendar=calendar)
+    trading_years = minutes / TRADING_MINUTES_PER_YEAR
+    calendar_years = _years_to_expiry(snap["expiry_date"], at_et)
+    fields.update({
+        "solved_iv_price": round(mid, 4), "solved_iv_price_source": "mid",
+        "solved_iv_spot": spot, "solved_iv_spot_source": spot_source,
+        "solved_iv_trading_clock": clock,
+        "solved_iv_trading_minutes_left": round(minutes, 2),
+        "solved_iv_trading_years": round(trading_years, 8),
+        "solved_iv_calendar_years": round(calendar_years, 8),
+    })
+    if minutes < SOLVED_IV_MIN_MINUTES:
+        fields["solved_iv_reason"] = (
+            f"under {SOLVED_IV_MIN_MINUTES} regular-session minutes "
+            f"to expiry")
+        return fields
+    strike = snap["strike"]
+    iv, status = solve_iv(direction, mid, spot, strike, trading_years,
+                          rate)
+    fields["solved_iv_trading"], fields["solved_iv_trading_status"] = \
+        iv, status
+    fields["solved_iv_trading_bid"] = solve_iv(
+        direction, bid, spot, strike, trading_years, rate)[0]
+    fields["solved_iv_trading_ask"] = solve_iv(
+        direction, ask, spot, strike, trading_years, rate)[0]
+    iv, status = solve_iv(direction, mid, spot, strike, calendar_years,
+                          rate)
+    fields["solved_iv_calendar"], fields["solved_iv_calendar_status"] = \
+        iv, status
+    return fields
+
+
 def snapshot_from_chain(chain_result, symbol, direction, entry,
                         expiry_date_str, signal_ts_et, fetched_at=None,
                         rate_info=None, trade_plan=None):
+    """Premium snapshot dict, plus solved IV from its start session.
+
+    The existing snapshot is built first and left exactly as it was;
+    the solved-IV keys are only appended, and a failure there records
+    solved_iv_error instead, never losing the snapshot.
+    """
+    fetched_at = fetched_at or datetime.now(timezone.utc)
+    snap = _snapshot_core(chain_result, symbol, direction, entry,
+                          expiry_date_str, signal_ts_et,
+                          fetched_at=fetched_at, rate_info=rate_info,
+                          trade_plan=trade_plan)
+    if signal_ts_et.date() >= SOLVED_IV_START_DATE and "strike" in snap:
+        try:
+            snap.update(_solved_iv_fields(chain_result, snap, direction,
+                                          entry, fetched_at))
+        except Exception as exc:  # annotation failure never loses
+            snap["solved_iv_definition"] = SOLVED_IV_DEFINITION
+            snap["solved_iv_trading_status"] = "unknown"
+            snap["solved_iv_calendar_status"] = "unknown"
+            snap["solved_iv_error"] = f"{type(exc).__name__}: {exc}"
+    return snap
+
+
+def _snapshot_core(chain_result, symbol, direction, entry,
+                   expiry_date_str, signal_ts_et, fetched_at=None,
+                   rate_info=None, trade_plan=None):
     """Premium snapshot dict from a Yahoo options result payload.
 
     chain_result: the 'result' dict from iv_history.YahooOptions.chain
@@ -506,3 +731,32 @@ def premium_r_scenarios(snapshot, direction, entry, stop,
                             iv=shocked_iv)
         out[key] = round(max((value - ask) / ask, -1.0), 4)
     return out
+
+
+def premium_r_solved_iv(snapshot, direction, entry, stop, underlying_r,
+                        outcome_ts_et, calendar=None):
+    """Parallel premium R with the exit valued at the solved IV.
+
+    Same model as the headline (buy at ask, exit underlying from the
+    ledger's R, minus half the entry spread, floored at 0), but the
+    exit uses the trading-clock solved IV on the trading clock. An
+    annotation in its own column, never pooled with premium_r. None
+    unless the snapshot carries this definition and an ok solve.
+    """
+    if not snapshot or snapshot.get("solved_iv_definition") \
+            != SOLVED_IV_DEFINITION \
+            or snapshot.get("solved_iv_trading_status") != "ok":
+        return None
+    ask, bid = snapshot.get("ask"), snapshot.get("bid")
+    if not ask or ask <= 0 or bid is None or abs(entry - stop) <= 0:
+        return None
+    sign = 1 if direction == "CALL" else -1
+    exit_spot = entry + sign * abs(entry - stop) * underlying_r
+    minutes, _ = trading_minutes_left(snapshot["expiry_date"],
+                                      outcome_ts_et, calendar=calendar)
+    value = bs_price(direction, exit_spot, snapshot["strike"],
+                     minutes / TRADING_MINUTES_PER_YEAR,
+                     snapshot["solved_iv_trading"],
+                     rate=snapshot.get("solved_iv_rate") or 0.0)
+    exit_value = max(value - (ask - bid) / 2.0, 0.0)
+    return round((exit_value - ask) / ask, 4)
