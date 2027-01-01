@@ -296,6 +296,8 @@ class Space:
             if not view or view["date"] != seen[symbol][-1].ts.date().isoformat():
                 continue
             view["frames"] = {}
+            view["minute_enabled"] = bool(
+                self.minute_bars_from and live_modules.wanted())
             for length, payload in frames.get(symbol, {}).items():
                 try:
                     bars, study = payload

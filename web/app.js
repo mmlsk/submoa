@@ -550,14 +550,15 @@ async function refresh() {
   refreshing = true;
   try {
     const [state, live, charts] = await Promise.all([
-      snapshot("/sniper_state.json"), snapshot("/live_paper.json"), snapshot("/chart.json", true)
+      snapshot("/sniper_state.json"), snapshot("/live_paper.json"),
+      snapshot("/chart.json", true).catch(() => null)
     ]);
     if (data && state === data.state && live === data.live && charts === data.charts) {
       drawStatus();
       return;
     }
     const focused = document.activeElement?.dataset.key;
-    data = { state, live, charts: charts || {} };
+    data = { state, live, charts: charts || {}, chartError: charts == null };
     document.dispatchEvent(new Event("chart-ready"));
     if (session().open) phase("status", "beat", 900);
     if (!chosen && live.open_positions.length && !live.open_positions.some((p) => p.symbol === selected)) selected = live.open_positions[0].symbol;

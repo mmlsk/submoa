@@ -101,8 +101,9 @@
   color: var(--text);
   max-height: min(65dvh, 540px);
   overflow: auto;
-  animation: appear 145ms var(--ease);
+  animation: open-desk-menu 145ms var(--ease);
 }
+@keyframes open-desk-menu { from { transform: translateY(-3px); } }
 .desk-heading, .panel-choice { justify-content: space-between; gap: 8px; }
 .desk-heading b, .desk-popup > b, #bar-detail > b { font-size: 14px; font-weight: 600; }
 .desk-popup .desk-heading button { min-height: 28px; text-decoration: underline; text-underline-offset: 4px; }
@@ -120,6 +121,8 @@
 #pine .desk-popup { right: 0; left: auto; }
 #pine a { display: inline-block; color: var(--text); text-underline-offset: 4px; font-weight: 500; }
 #pine a:hover { text-decoration-thickness: 2px; }
+#pine #open-minute:not([hidden]) { display: block; margin-top: 8px; }
+#view #pine a[hidden] { display: none; }
 #pine .pine-actions { gap: 12px; margin: 14px 0; }
 #pine #copy-pine { background: var(--text); color: var(--ground); padding-inline: 12px; }
 #pine #copy-pine:hover { background: var(--bar-up); }

@@ -42,6 +42,18 @@ The page opens only on the computer that runs it. It works while that
 computer is awake and online, and your phone is told when it is not. To
 run it day and night, put it [on a server](docs/server.md).
 
+## Inspect a chart
+
+Select SPY, QQQ or IWM on the [live page](docs/live-space.md#inspect-a-candle).
+Choose **Indicators** or a condition name, then pin a candle to see its
+readings. The selector beside Indicators switches between recorded
+signals, paper positions, individual setups and hypothetical plans.
+**SL / TP** shows risk levels in ETF prices.
+
+For TradingView, choose **Pine** on the live page or use
+[`sniper_rebuild.pine`](sniper_rebuild.pine). The [Pine v6 study](docs/scanner.md#pine-indicator-sniper_rebuildpine)
+uses TradingView data and does not read or write the Python ledger.
+
 ## How a signal becomes a paper trade
 
 ![Price bars go to the scanner, then the ledger, then three checks, then a paper trade](docs/img/live-space-flow.svg)

@@ -118,7 +118,7 @@ function drawSession(v) {
     if (m > start) back += line(x(m), top, x(m), height - 24, grid);
     back += text(x(m), height - 5, at(m), m === start ? "" : 'text-anchor="middle"');
   }
-  back += text(full - 1, height - 5, small ? "Warsaw" : "Warsaw time", 'text-anchor="end"');
+  back += text(full - 1, height - 5, small || lane < 76 ? "Warsaw" : "Warsaw time", 'text-anchor="end"');
   for (const t of ticks) back += line(0, y(t), width, y(t), grid);
   let candles = "", overlay = "", levels = "", marker = "";
   const regions = (frame.zones || []).filter((z) => (["bull", "bear"].includes(z.kind) ? layers.has("gaps") : layers.has("zones"))

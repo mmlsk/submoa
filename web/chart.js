@@ -48,6 +48,17 @@
     return q;
   }
 
+  function scheduleExpiry() {
+    clearTimeout(expireTimer);
+    const now = Date.now();
+    const deadlines = Object.values(tape?.quotes || {}).map((q) => Date.parse(q.at) + 30001);
+    if (session().to) deadlines.push(session().to);
+    const next = deadlines.filter((time) => time > now);
+    if (next.length && !document.hidden && tape) {
+      expireTimer = setTimeout(() => { run([draw]); scheduleExpiry(); }, Math.min(...next) - now);
+    }
+  }
+
   async function poll() {
     if (document.hidden || polling || !data) return;
     polling = true;
@@ -61,9 +72,7 @@
     finally { polling = false; }
     if (document.hidden) return;
     run([draw]);
-    clearTimeout(expireTimer);
-    const next = Object.values(tape?.quotes || {}).map((q) => Date.parse(q.at) + 30001).filter((t) => t > Date.now());
-    if (next.length) expireTimer = setTimeout(() => run([draw]), Math.min(...next) - Date.now());
+    scheduleExpiry();
   }
 
   function records(base) {
@@ -71,7 +80,7 @@
     const trades = (data.live.recent_positions || []).filter((e) => e.symbol === selected && sameDay(base, e.opened_at))
       .map((p) => ({ kind: "paper", id: `paper-${p.id}`, start: minute(base, p.opened_at),
         end: p.closed_at ? minute(base, p.closed_at) : null, entry: p.entry_spot, exit: p.exit_spot,
-        stop: p.stop, tp1: p.tp1, status: p.exit_reason || p.status, direction: p.direction,
+        stop: p.stop, tp1: p.tp1, status: p.status === "closed" ? p.exit_reason : p.status, direction: p.direction,
         money: p.pnl_usd, ticker: p.option_ticker })).sort((a, b) => a.start - b.start);
     const timing = new Map((data.live.recent_signals || []).filter(owned).map((r) => [r.ledger_id, r]));
     const signals = (base.signals || [...timing.values()]).map((s) => {
@@ -99,6 +108,7 @@
     if (interval !== 5 && pane === "score") pane = "volume";
     for (const el of $("chart-frames").children) {
       const tf = Number(el.dataset.frame);
+      el.hidden = tf === 1 && base?.minute_enabled === false;
       el.setAttribute("aria-pressed", tf === interval);
       el.title = tf === 5 ? "Scanner candles" : tf === 1 ? "One-minute candles, collected in five-minute batches" : "Three completed five-minute candles";
     }
@@ -126,6 +136,8 @@
     for (const box of $("layers").querySelectorAll("input")) box.checked = layers.has(box.value);
     $("open-tv").href = `https://www.tradingview.com/chart/?symbol=${selected === "QQQ" ? "NASDAQ" : "AMEX"}%3A${selected}&interval=${interval}`;
     $("open-tv").textContent = `Open ${selected} ${interval}m in TradingView`;
+    $("open-minute").hidden = base?.minute_enabled !== false;
+    $("open-minute").href = $("open-tv").href.replace(/interval=\d+$/, "interval=1");
   }
 
   function header(base, frame, q, preview) {
@@ -141,7 +153,7 @@
     $("quote-line").hidden = !open;
     let message = tape?.state === "paused" ? "Quotes paused by provider" : "No fresh midpoint";
     if (q) {
-      message = `<b>Mid ${num(q.mid, 3)}</b><span>Bid ${num(q.bid)} / Ask ${num(q.ask)}</span><span>${seconds(q.at)}</span>`;
+      message = `<b>Mid ${num(q.mid, 3)}</b><span>Bid ${num(q.bid)} / Ask ${num(q.ask)}</span><span>Freedom24 · ${seconds(q.at)}</span>`;
       if (preview) message += `<span>Provisional · EMA 9 ${num(preview.ema9)} / 20 ${num(preview.ema20)} · RSI ${num(preview.rsi, 1)} · MACD ${num(preview.macd_hist, 3)}</span>`;
       else message += `<span>Quote only · waiting for adjacent candles</span>`;
     } else message = `<span>${message}. Showing completed bars only.</span>`;
@@ -189,19 +201,27 @@
     const key = layerInfo.map(([k, name, color, dotted]) => value(name, num(k === "vwap" ? bar[5] : row[k]),
       `class="series-key${dotted ? " dashed" : ""}" style="--series:${color}"`)).join("");
     const reason = bar[8] && GATE[bar[8]] ? `Not scored: ${GATE[bar[8]]}` : "";
-    const read = panel?.reading(bar, row);
+    const read = reason && (pane === "score" || panel?.pair) ? "" : panel?.reading(bar, row);
     safeHtml("readout", `<div>${first}</div><div>${key}${read ? `<span>${esc(read)}</span>` : ""}${reason ? `<span>${esc(reason)}</span>` : ""}</div>`);
     $("bar-detail").hidden = pin == null;
     $("follow").hidden = pin == null && !range && !active;
     if (pin == null) return;
     const stat = (label, amount) => `<div><dt>${esc(label)}</dt><dd>${esc(amount)}</dd></div>`;
-    const tech = [["EMA 9 / 20", `${num(row.ema9)} / ${num(row.ema20)}`], ["VWAP", num(bar[5])],
+    const swing = [row.hh && "HH", row.hl && "HL", row.lh && "LH", row.ll && "LL"].filter(Boolean);
+    const tech = [["Volume", valid(row.volume) ? row.volume.toLocaleString("en-GB") : "–"],
+      ["Open range H / L", `${num(row.orb_high)} / ${num(row.orb_low)}`],
+      ["Prior high / low", `${num(row.pdh)} / ${num(row.pdl)}`],
+      ["First close / prior", `${num(row.open_price)} / ${num(row.prior_open_price)}`],
+      ["EMA 9 / 20", `${num(row.ema9)} / ${num(row.ema20)}`], ["VWAP", num(bar[5])],
       ["RSI / MACD", `${num(row.rsi)} / ${num(row.macd_hist, 3)}`], ["ATR / efficiency", `${num(row.atr)} / ${num(row.efficiency_ratio)}`],
       ["VWAP ±1σ", `${num(row.vwap_lower)} / ${num(row.vwap_upper)}`], ["Trend 15m / 1h", [row.htf_15m, row.htf_1h].map((n) => n == null ? "–" : n ? n > 0 ? "Up" : "Down" : "Flat").join(" / ")],
       ["High / low swing", `${num(row.swing_high)} / ${num(row.swing_low)}`], ["POC / VAH / VAL", `${num(row.poc)} / ${num(row.vah)} / ${num(row.val)}`],
       ["High / low pools", `${num(row.liq_bsl, 0)} / ${num(row.liq_ssl, 0)}`], ["Swept", row.sweep_bsl == null ? "–" : [row.sweep_bsl && "High", row.sweep_ssl && "Low"].filter(Boolean).join(" / ") || "Neither"],
       ["Break of structure", row.bos_up == null ? "–" : row.bos_up ? "Up" : row.bos_down ? "Down" : "None"],
-      ["FVG up / down", `${num(row.fvg_bull, 0)} / ${num(row.fvg_bear, 0)}`]];
+      ["FVG up / down", `${num(row.fvg_bull, 0)} / ${num(row.fvg_bear, 0)}`],
+      ["Demand / supply", `${num(row.zones_demand, 0)} / ${num(row.zones_supply, 0)}`],
+      ["Structure", row.hh == null ? "–" : swing.join(" / ") || "No new swing"],
+      ["Distance in ATR", num(row.vwap_dist_atr)], ["VWAP side", bar[5] == null ? "–" : bar[4] === bar[5] ? "At VWAP" : bar[4] > bar[5] ? "Above" : "Below"]];
     const points = (frame.components || []).map((k, i) => stat(PARTS[k] || k, `${scoreCol(row.call?.[i])} / ${scoreCol(row.put?.[i])}`)).join("");
     safeHtml("bar-detail", `<div class="desk-heading"><b>${selected} · ${interval}m · ${time(frame, pin)} to ${time(frame, pin + interval)}</b>${row.plan ? '<button class="plot-link" data-study="plan">Plot what-if levels</button>' : ""}</div>
       <dl>${tech.map(([name, amount]) => stat(name, amount)).join("")}</dl>${row.call ? `<b>${interval === 5 ? "Scanner" : "Module"} points · call / put</b><dl>${points}</dl>` : esc(reason || "Contributions unavailable for this bar.")}`);
@@ -220,6 +240,7 @@
   function draw() {
     if (!data) return;
     const base = data.charts[selected], q = quote(selected);
+    if (interval === 1 && base?.minute_enabled === false) interval = 5;
     const frame = interval === 5 ? base : base?.frames?.[interval];
     const key = `${selected}:${base?.date}:${interval}`;
     if (key !== identity) {
@@ -237,7 +258,9 @@
       plot.removeAttribute("aria-label");
       $("bracket").hidden = $("bar-detail").hidden = $("follow").hidden = true;
       for (const id of ["zoom-in", "zoom-out", "fit"]) $(id).disabled = true;
-      plot.innerHTML = `<p class="empty">${interval === 1 ? "No 1-minute candles available for this session. These are collected in batches at each scan." : interval === 15 ? "Waiting for three complete 5-minute candles in the same quarter-hour." : "No completed candles available yet."}</p>`;
+      const missing = interval === 1 ? "No 1-minute candles available for this session. These are collected in batches at each scan."
+        : interval === 15 ? "Waiting for three complete 5-minute candles in the same quarter-hour." : "No completed candles available yet.";
+      plot.innerHTML = `<p class="empty">${data.chartError ? "Chart feed unavailable. Other panels still update. Retrying automatically." : missing}</p>`;
       return;
     }
     $("bracket").hidden = false;

@@ -75,7 +75,7 @@ modify in place.
 | `freedom24.py` | Optional signed quotes from the owner's Freedom24 account. Can send one read-only command; the key stays in the macOS Keychain |
 | `live_phone.py` `live_backup.py` | The live space's ntfy messages with its outage alarm, and its checked database copies |
 | `deploy/` | Installer and systemd unit for a server. Guide: `docs/server.md` |
-| `live_page.py` `web/` | The live space's page: display data, server, HTML, CSS and JavaScript. Draws stored figures, never scores or judges |
+| `live_page.py` `live_charts.py` `web/` | Live page, chart frames and provisional quotes. For new indicators or risk drawings read `docs/live-space.md` first. Never feed the preview into scoring, orders or outcomes |
 | `live_rule.py` | `submoa verdict`: pre-registered pass/fail rule for the live space from 2027-01-04; read-only. Rule: `docs/live-space-rule.md` |
 | `module_ledger.py` `regime.py` `context.py` `events.py` `live_modules.py` `history_modules.py` | `submoa modules`: each component followed as its own small strategy on 1-, 5- and 15-minute bars, plus three modules built on volume, the other ETFs and the release calendar. A trend-day reading and that context are stored beside each entry. Own database, records only, feeds nothing. Rules and past-session results: `docs/modules.md`; every idea tried: `docs/strategy-search.md` |
 | `break_retest.py` `gex_shadow.py` `retrace_fvg.py` `cluster_exposure.py` `pulse_participation.py` | Shadows E/F/G/H/J |
@@ -85,7 +85,7 @@ modify in place.
 | `sina_compare.py` | Bar-source comparison, diagnostic only, feeds nothing |
 | `index_test.py` | Pre-registered SPY/QQQ/IWM test from 2027-01-04; reads the ledger, feeds nothing. Rules: `docs/audits/index-etf-test-2026-12-30.md` |
 | `alert_card.py` | Cluster-collapsed alert card renderer |
-| `sniper_rebuild.pine` | TradingView Pine v6 mirror — structural port, not behavioural clone, not compiler-verified |
+| `sniper_rebuild.pine` | Independent TradingView Pine v6 study. For differences and the scope of compiler verification see `docs/scanner.md` |
 | `test_*.py` | unittest suite |
 | `docs/` | Architecture blueprint, dashboard contract |
 

@@ -95,7 +95,8 @@ topic.
 
 ## The page
 
-It draws stored figures and never scores or judges.
+It draws the scanner's records and a separate short-lived quote preview.
+It never scores or judges.
 
 | Part | Question it answers |
 |---|---|
@@ -110,16 +111,70 @@ It draws stored figures and never scores or judges.
 | Pass or fail test | How many sessions count, and when is the next look? |
 | Data channels | Is every source working, and are the price bars of each ETF complete? |
 
-Yellow means a signal and nothing else. Green and red mean money, or a
-channel that works or does not. Arrow keys move through the rulers, and
-through single bars once the chart has the focus.
+Yellow marks the signal threshold and signals. Green and red distinguish
+targets and stops, demand and supply, gains and losses, or the state of
+a data channel. Arrow keys move through the rulers, and through single
+bars once the chart has the focus.
 
-Every figure is one the scanner or the paper trades stored. The marks on
+The marks on
 the scales (9 points, RSI 28, 50 and 72, efficiency 0.15, 0.3 and 1.5
 ATR from VWAP) are the numbers `scanner.py` scores with, and a test
 keeps the 9 points and the 0.15 in step with it. Marks move only to show a change:
 a figure counts to its new value, a needle glides, a chart is drawn once
 when first shown. With "reduce motion" set in the system nothing moves.
+
+### Inspect a candle
+
+1. Pick an ETF. The date and the last completed close appear above the
+   chart in Warsaw time. Hover for OHLC and study values. Click or tap to
+   pin the candle and read the measurements and paired contributions
+   below it. The other panels keep their own latest-bar timestamps.
+2. **Indicators** controls price layers, VIX, coverage and the study
+   below price. Clicking a score condition or reading takes you to its
+   five-minute plot. Missing bars leave gaps. A gated bar has no
+   confluence score or hypothetical plan. A pivot is shown at confirmation;
+   zone spans reflect when the scanner actually knew about them.
+3. Choose **5m signals**, **Paper positions**, a named module, or
+   **What-if plans**. The number is the session count, not the win count.
+   Use the two arrows or a chart marker to select an entry. A signal in
+   the table links to the matching session when it is still on the chart.
+4. Zoom with the controls, Ctrl + wheel or +/-. Drag to pan. Home and
+   End jump to the first and latest available candle. 0 fits the session.
+   Escape closes the menu, exits the expanded chart or releases the pin.
+   The page remembers chart settings in the browser, not in the ledger.
+
+The default five-minute interval shows scanner scores. A 15-minute candle
+requires three completed five-minute bars. When the one-minute ledger is
+enabled, the page reuses its bars collected in five-minute batches. It
+does not enable that ledger. Contributions on 1m/15m are from the module
+pass, not additional confluence signals. The trend-day and three context
+entries are five-minute only.
+
+**Reading SL / TP.** All levels are ETF prices, not option premiums.
+The signal enters at its bar close. Paper uses the recorded spot and
+timestamps, and a module uses the next adjacent bar's open. A module
+with no entry has no bracket. A late record is still visible. A solid
+bracket ends at the recorded barrier bar's close or the recorded paper
+exit, not the end of later measurement horizons. The dotted extensions
+are guides to price labels. TP2 and TP3 are reference levels, not
+additional exits. A what-if plan is the stored leading-side plan for a
+scored bar, not an entry. The chart does not infer an outcome from a line.
+
+**Price between scans.** During regular hours, a visible page checks
+`/quotes.json` every ten seconds. One cache serves all tabs. It requests
+only the three ETF quotes from Freedom24's public export. No account,
+options, order route or user-supplied ticker is involved. It respects
+the paper feed pause and pauses for 15 minutes after HTTP 403 or 429.
+The bid/ask midpoint is not a last trade. Quotes over 30 seconds old,
+future-dated or outside regular hours do not appear. A fresh midpoint
+in the interval immediately following the latest candle can preview
+EMA 9/20, RSI and MACD. Hollow dots distinguish provisional readings.
+No OHLC, volume, score, signal, entry or exit is generated from the quote.
+The page reports the last completed close even if the preview fails.
+
+**Pine** offers the source and a TradingView chart link. The Pine study
+runs independently in TradingView; see the [scanner reference](scanner.md).
+The SubMOA page uses its own SVG renderer and its own server data.
 
 ## Rules: `live_paper_v2_2026-12-31`
 

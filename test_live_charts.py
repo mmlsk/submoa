@@ -171,9 +171,18 @@ class TestRecorded(SpaceCase):
         self.assertTrue(all(s["timeframe"] in (1, 5, 15) for s in doc["setups"]))
         self.assertEqual(set(self.space.chart_basis["SPY"]), {1, 5, 15})
         self.space.minute_bars_from = lambda s: BARS[:-78]
-        self.space.tick(["SPY"])
+        with mock.patch.dict(os.environ, {"MINUTE_BARS": "on"}):
+            self.space.tick(["SPY"])
         self.assertEqual(set(self.space.charts["SPY"]["frames"]), {"15"})
         self.assertNotIn(1, self.space.chart_basis["SPY"])
+
+    def test_chart_never_turns_on_the_minute_ledger(self):
+        self.space.minute_bars_from = mock.Mock(return_value=BARS)
+        with mock.patch.dict(os.environ, {"MINUTE_BARS": "off"}):
+            self.space.tick(["SPY"])
+        self.space.minute_bars_from.assert_not_called()
+        self.assertFalse(self.space.charts["SPY"]["minute_enabled"])
+        self.assertNotIn("1", self.space.charts["SPY"]["frames"])
 
     def test_bad_ancillary_read_never_takes_the_chart_or_other_ledgers(self):
         with mock.patch.object(charts, "setups", side_effect=sqlite3.Error), \

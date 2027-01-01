@@ -50,7 +50,7 @@
             <p>Choose a condition to see its points on each scored bar. Missing readings stay blank.</p>
           </div>
         </details>
-        <label class="strategy-choice">
+        <label class="strategy-choice" title="Choose recorded signals, paper positions, what-if plans or a strategy">
           <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 14h4V9h5V4h5M2 4l3 3 3-3"/></svg>
           <select id="strategy" aria-label="Strategy or trade type"></select>
         </label>
@@ -68,6 +68,7 @@
               <textarea hidden readonly id="pine-text" aria-label="Pine source"></textarea>
               <span role="status" id="pine-result"></span>
               <a id="open-tv" target="_blank" rel="noopener noreferrer">Open TradingView</a>
+              <a id="open-minute" target="_blank" rel="noopener noreferrer" hidden>1m on TradingView</a>
               <p>Pine uses the chart’s own feed and rules. The records here come from the Python scanner. Neither sends orders.</p>
             </div>
           </details>
@@ -105,7 +106,7 @@
     <p class="empty" id="readings-empty" hidden>Every reading the 13 conditions are scored from appears here with the first score of the session.</p>
     <div class="readings-body" id="readings-body">
       <div class="ladder-side">
-        <h3>Price among its levels</h3>
+        <h3><button class="plot-link" data-key="plot-levels" data-study="levels" aria-label="Show price levels on the chart">Price among its levels</button></h3>
         <div class="chart" id="ladder" role="img"></div>
         <p class="fine">Bars from the left: yesterday's range, the opening range, the value area and the VWAP band. The last column is the distance from the price.</p>
       </div>
