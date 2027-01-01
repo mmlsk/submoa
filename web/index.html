@@ -9,6 +9,7 @@
 <link rel="preload" href="/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/barlow-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/modules.css">
 </head>
 <body>
 <header>
@@ -58,8 +59,17 @@
     <div class="head"><h2>Data channels</h2><span id="channels-note"></span></div>
     <ul id="channels"></ul>
   </section>
+
+  <section class="modules" id="modules" aria-label="Each setup on its own" hidden>
+    <div class="head"><h2>Each setup on its own</h2><span id="modules-note"></span></div>
+    <div class="frames" id="modules-frames" role="tablist" aria-label="Bar length"></div>
+    <div id="modules-table"></div>
+    <div id="modules-watch"></div>
+    <p class="key" id="modules-key"></p>
+  </section>
 </main>
 <footer id="notes"></footer>
 <script src="/app.js"></script>
+<script src="/modules.js"></script>
 </body>
 </html>

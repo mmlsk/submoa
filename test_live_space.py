@@ -54,6 +54,7 @@ class Case(unittest.TestCase):
         self.space = ls.Space(
             self.home, lambda: self.now, self.bars,
             lambda tickers: {}, lambda: (self.now.isoformat(), 17.0))
+        self.space.minute_bars_from = None      # nothing asks Yahoo here
 
     def bars(self, symbol):
         self.fetched.append(symbol)
@@ -688,20 +689,56 @@ class TestPageData(Case):
         self.assertIn("chart SPY", told.getvalue())
 
     def test_a_module_fault_never_costs_a_scan(self):
-        with mock.patch.object(ls.module_ledger, "run_pass",
-                               side_effect=sqlite3.OperationalError), \
-                contextlib.redirect_stderr(io.StringIO()) as told:
+        for fault in (mock.patch.object(ls.live_modules, "run",
+                                        side_effect=sqlite3.OperationalError),
+                      mock.patch.object(live_page, "modules",
+                                        side_effect=KeyError)):
+            self.space.newest = {}
+            with fault, contextlib.redirect_stderr(io.StringIO()) as told:
+                result = self.space.tick()
+            self.assertEqual(result["scan"]["errors"], {})
+            self.assertEqual(len(self.space.newest), 3)
+            self.assertIn("modules: ", told.getvalue())
+
+    def test_a_timeframe_that_fails_is_named_in_the_log(self):
+        def broken(symbol):
+            raise ValueError("empty Yahoo response")
+        self.space.minute_bars_from = broken
+        with contextlib.redirect_stderr(io.StringIO()) as told:
             result = self.space.tick()
         self.assertEqual(result["scan"]["errors"], {})
-        self.assertEqual(len(self.space.newest), 3)
-        self.assertIn("modules SPY", told.getvalue())
+        self.assertIn("modules SPY 1: ValueError: empty Yahoo response",
+                      told.getvalue())
 
-    def test_the_module_pass_reads_the_bars_the_scan_read(self):
-        with mock.patch.object(ls.module_ledger, "run_pass") as passed:
+    def test_the_module_pass_gets_every_etf_of_the_scan_at_once(self):
+        with mock.patch.object(ls.live_modules, "run", return_value=(
+                {}, None)) as passed, \
+                mock.patch.object(live_page, "modules", return_value={}):
             self.space.tick()
-        self.assertEqual([call.args[:2] for call in passed.call_args_list],
-                         [(self.space.modules, s) for s in ls.SYMBOLS])
-        self.assertEqual(len(self.fetched), 3)
+            self.broken = {"QQQ": ValueError("no")}
+            self.now = at(10, 10)
+            self.space.tick()
+        first, second = (call.args for call in passed.call_args_list)
+        self.assertEqual((first[0], list(first[1])),
+                         (self.space.modules, list(ls.SYMBOLS)))
+        self.assertEqual(list(second[1]), ["SPY", "IWM"])
+        self.assertEqual(len(self.fetched), 6)      # no bar is asked twice
+
+    def test_the_page_is_given_the_module_ledger(self):
+        self.space.tick()
+        with open(self.space.module_page) as handle:
+            told = json.load(handle)
+        self.assertEqual((told["entries"], told["timeframes"]), (0, []))
+        self.assertEqual(len(told["watch"]), 2)
+        listed = live_page.files(self.space)
+        self.assertEqual(listed["/modules.json"][0], self.space.module_page)
+        for name in ("/modules.js", "/modules.css"):
+            self.assertTrue(os.path.exists(listed[name][0]))
+        with open(listed["/"][0]) as handle:
+            page = handle.read()
+        for part in ('src="/modules.js"', 'href="/modules.css"',
+                     'id="modules"'):
+            self.assertIn(part, page)
 
     def test_a_page_fault_still_writes_the_running_figures(self):
         with mock.patch.object(live_page, "rule", side_effect=KeyError), \

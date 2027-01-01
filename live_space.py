@@ -35,6 +35,7 @@ from zoneinfo import ZoneInfo
 import freedom24
 import live_backup
 import live_forward as lf
+import live_modules
 import live_page
 import live_paper
 import live_phone
@@ -155,6 +156,9 @@ class Space:
         self.ledger = os.path.join(home, "ledger.db")
         self.paper = os.path.join(home, "paper.db")
         self.modules = os.path.join(home, "modules.db")
+        self.module_page = os.path.join(home, "modules.json")
+        self.minute_bars_from = live_modules.minute_bars
+        self.minutes_paused = None
         self.state = os.path.join(home, "sniper_state.json")
         self.live = os.path.join(home, "live_paper.json")
         self.chart = os.path.join(home, "chart.json")
@@ -210,7 +214,7 @@ class Space:
         """Fetch, score, record and resolve; one failure stays its own."""
         conn = lf.connect(self.ledger)
         start, run_at = lf.forward_start(conn), self.clock().isoformat()
-        new, closed, errors = [], [], {}
+        new, closed, errors, seen = [], [], {}, {}
         try:
             for symbol in symbols:
                 try:
@@ -230,7 +234,7 @@ class Space:
                     lf.write_state_snapshot(conn, symbol, entries, bars)
                     self.newest[symbol] = bars[-1].ts
                     self.draw(symbol, bars, entries)
-                    self.apart(symbol, bars)
+                    seen[symbol] = bars
                 except Exception as exc:  # logged, never a made-up bar
                     conn.rollback()
                     errors[symbol] = f"{type(exc).__name__}: {exc}"
@@ -244,6 +248,7 @@ class Space:
             lf.export_state_json(conn, self.state)
         finally:
             conn.close()
+        self.apart(seen)
         return {"new": new, "closed": closed, "errors": errors}
 
     def draw(self, symbol, bars, entries):
@@ -255,13 +260,23 @@ class Space:
             print(f"chart {symbol}: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
 
-    def apart(self, symbol, bars):
-        """Each module's own entries. A fault here never costs a signal."""
+    def apart(self, seen):
+        """Each module's own entries, after the scan is recorded and the
+        ledger is closed. A fault here never costs a signal."""
+        if not seen:
+            return
         try:
-            module_ledger.run_pass(self.modules, symbol, bars,
-                                   self.clock(), VERSION)
+            told, self.minutes_paused = live_modules.run(
+                self.modules, seen, self.clock(), VERSION,
+                self.minute_bars_from, self.minutes_paused)
+            for symbol, one in told.items():
+                for frame, error in one["errors"].items():
+                    print(f"modules {symbol} {frame}: {error}",
+                          file=sys.stderr, flush=True)
+            write_json(self.module_page, live_page.modules(
+                self.modules, self.clock()))
         except Exception as exc:
-            print(f"modules {symbol}: {type(exc).__name__}: {exc}",
+            print(f"modules: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
 
     def page_data(self, now, scanned):

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 import live_forward as lf
 import live_paper
 import live_rule
+import module_ledger
 from scanner import vwap_series
 
 WEB = os.path.join(lf.HERE, "web")
@@ -135,6 +136,40 @@ def history(paper, now):
     return {"results": trades, "vix_today": vix}
 
 
+def _figures(name, told):
+    return {"name": name, "marked": told.get("marked", []), **{
+        key: value if isinstance(value, int) or value is None
+        else round(value, 4) for key, value in told.items()
+        if key != "marked"}}
+
+
+def modules(path, now):
+    """The module ledger for the page: each setup on its own so far."""
+    rows = module_ledger.read(path)
+    tables = module_ledger.summary(rows)
+    return {
+        "updated_at": now.isoformat(),
+        "definition": module_ledger.DEFINITION,
+        "entries": len(rows),
+        "sessions": len({row["signal_ts"][:10] for row in rows}),
+        "recorded": module_ledger.counts(path),
+        "timeframes": [{
+            "minutes": minutes,
+            "modules": [_figures(name, tables[minutes]["modules"][name])
+                        for name in module_ledger.MODULES
+                        if name in tables[minutes]["modules"]],
+            "known": [_figures(f"{split}: {value}",
+                               tables[minutes]["known"][split, value])
+                      for split, values in module_ledger.SPLITS.items()
+                      for value in (*values, "unknown")
+                      if (split, value) in tables[minutes]["known"]]}
+            for minutes in tables],
+        "watch": [{**cell, "value": None if cell["value"] is None
+                   else round(cell["value"], 4),
+                   "t": None if cell["t"] is None else round(cell["t"], 2)}
+                  for cell in module_ledger.watch(rows)]}
+
+
 # --------------------------------------------------------------------------- #
 # Server
 # --------------------------------------------------------------------------- #
@@ -170,6 +205,8 @@ def files(space):
            for name, kind in (
                ("/app.js", "text/javascript; charset=utf-8"),
                ("/style.css", "text/css; charset=utf-8"),
+               ("/modules.js", "text/javascript; charset=utf-8"),
+               ("/modules.css", "text/css; charset=utf-8"),
                ("/mark.svg", "image/svg+xml"),
                *((f"/barlow-{weight}.woff2", "font/woff2")
                  for weight in (400, 500, 600)))}
@@ -177,7 +214,8 @@ def files(space):
                   "text/html; charset=utf-8"), **web,
             "/sniper_state.json": (space.state, "application/json"),
             "/live_paper.json": (space.live, "application/json"),
-            "/chart.json": (space.chart, "application/json")}
+            "/chart.json": (space.chart, "application/json"),
+            "/modules.json": (space.module_page, "application/json")}
 
 
 def serve(space, port):
