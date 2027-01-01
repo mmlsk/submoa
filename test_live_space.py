@@ -616,6 +616,26 @@ class TestAlertsAndPage(Case):
             self.assertEqual(caught.exception.code, 404)
             caught.exception.close()
 
+    def test_page_marks_are_the_scanners_own_numbers(self):
+        """The page draws fixed marks on its scales; they must be the
+        numbers the scanner scores with, or the picture would lie."""
+        import scanner
+        web = os.path.join(os.path.dirname(os.path.abspath(live_page.__file__)),
+                           "web")
+        with open(os.path.join(web, "app.js")) as handle:
+            app = handle.read()
+        with open(os.path.join(web, "instruments.js")) as handle:
+            marks = handle.read()
+        needed, most = re.search(
+            r"const NEEDED = ([\d.]+), MOST = ([\d.]+);", app).groups()
+        self.assertEqual(float(needed), scanner.Config().min_score)
+        self.assertEqual(float(most), sum(scanner.COMPONENT_MAX.values()))
+        chop = re.search(r"const CHOP = ([\d.]+);", marks).group(1)
+        self.assertEqual(float(chop), scanner.Config().chop_er)
+        # Every condition the scanner scores has a name on the page.
+        for name in scanner.COMPONENT_MAX:
+            self.assertIn(f"{name}:", app)
+
     def test_topic_is_random_private_and_kept(self):
         path = self.space.settings
         with mock.patch.dict(os.environ, clear=True):

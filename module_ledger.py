@@ -281,7 +281,7 @@ def connect(path):
                         "definition": context.DEFINITION,
                         "reason": "recorded before context was stored"}),))
         elif columns and "bp_run" not in columns:
-            # Entries closed before 2.4.0 have no small-stop result, and
+            # Entries closed before 2.5.0 have no small-stop result, and
             # none is worked out for them afterwards.
             with conn:
                 conn.execute("ALTER TABLE fires ADD COLUMN bp_run REAL")
@@ -589,7 +589,7 @@ def text(rows, title="Module ledger"):
         f"cautious  the same with {PRIOR} coin-flip trades mixed in, so "
         "that a short run cannot look like skill",
         f"small stop  stop {RUN_STOP} ATR away, no target, held to the "
-        "end; entries closed before 2.4.0 have none",
+        "end; entries closed before 2.5.0 have none",
         "*         survives the number of cells in its table (false-"
         f"discovery rate {FALSE_FINDS:.0%})",
         "An edge of 0.10 R needs about 800 entries to show; 0.05 R about "
