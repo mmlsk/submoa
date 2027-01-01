@@ -35,7 +35,7 @@ git clone https://github.com/mmlsk/submoa.git && cd submoa
 | `submoa backup` `restore` | Copy the databases, or bring a copy back |
 | `submoa connect` `disconnect` | Optional: add or remove your own Freedom24 key (Mac only) |
 | `submoa report` | Running figures |
-| `submoa modules` | Each setup on its own: [entries and results so far](docs/modules.md) |
+| `submoa modules` | Each setup on its own, on 1-, 5- and 15-minute bars: [entries and results so far](docs/modules.md) |
 | `submoa verdict` | The pass or fail rule, at its fixed looks only |
 
 The page opens only on the computer that runs it. It works while that

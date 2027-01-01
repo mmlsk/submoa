@@ -27,8 +27,9 @@ broker account and no key. On a server systemd does all of this:
 [server.md](server.md).
 
 Everything it writes is in `live_data/`, which is not committed:
-`ledger.db`, `paper.db`, `modules.db`, `sniper_state.json`,
-`live_paper.json`, `chart.json`, `live.log` and `settings.env`. The ledger starts at the
+`ledger.db`, `paper.db`, `modules.db`, `modules.json`,
+`sniper_state.json`, `live_paper.json`, `chart.json`, `live.log` and
+`settings.env`. The ledger starts at the
 first run. Nothing is backfilled.
 
 ## Phone alerts
@@ -162,6 +163,10 @@ worthless options, which are losses.
   On HTTP 403 or 429 the space stops asking for 15 minutes.
 - **Bars and VIX:** Yahoo Finance. On HTTP 429 bar requests stop for 15
   minutes.
+- **1-minute bars for the [module ledger](modules.md):** Yahoo Finance,
+  one more request for each ETF and scan. They feed no signal and no
+  paper trade. On a refusal only that ledger waits, for an hour.
+  `MINUTE_BARS=off` in `live_data/settings.env` stops the requests.
 
 **Checked in the session on 2026-12-31, 09:52 to 10:14 New York.** The
 export was recorded every 15 seconds, 88 times, beside other sources:

@@ -12,6 +12,26 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.3.0
+
+- The module ledger follows every setup on 1-minute and 15-minute bars
+  as well as 5-minute bars. 15-minute bars are built from the bars the
+  scan already has; 1-minute bars cost one more Yahoo request for each
+  ETF and scan. `MINUTE_BARS=off` switches that off.
+- Three new modules built on what the score cannot see: the first bar on
+  high volume, all ETFs on the same side, and the first bar after a CPI,
+  jobs or Fed release. The release calendar for 2024 to 2027 is in
+  `events.py`.
+- Each entry also stores whether the other ETFs agreed and which
+  releases were due that day.
+- The live page has a section **Each setup on its own**, with a tab for
+  each bar length and the two cells under watch.
+- `docs/strategy-search.md` lists every idea tried on past sessions,
+  with the one candidate and its weak points.
+- The first ledger's table is kept as `fires_v1`; its rows are carried
+  over as 5-minute entries.
+- Signals, paper trades, the pass or fail rule and scoring are unchanged.
+
 ## 2.2.0
 
 - `submoa modules`: every component of the score is followed as its own
