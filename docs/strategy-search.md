@@ -5,22 +5,23 @@ tested on part B. This page lists every idea tried on part A (2024-02-05 to
 2025-05-30, 331 sessions, SPY and QQQ), also the failed ones. The more ideas
 are tried, the likelier one of them looks good by luck, so the count matters.
 
-**Ideas tried: 27. Ideas good enough for part B: 0. Part B is still
+**Ideas tried: 39. Ideas good enough for part B: 0. Part B is still
 sealed.** One idea, the opening-range break held to the close, passed
 its bar on part A at ETF level, missed it narrowly when priced with
 options, and then **failed on 2016 to 2023**, years no idea had been
 chosen on. It has left the watch list.
 
-Ideas 1 to 11, 13 to 22, 23 and 25 to 27 had their rule and their bar
+Ideas 1 to 11, 13 to 23 and 25 to 39 had their rule and their bar
 written down before the result was seen, and none was adjusted
 afterwards. Ideas 12 and 24 are tables that were read without a rule;
 what they suggested is listed as hypotheses, not as results.
 
-**From idea 25 on, ideas are developed on 2016 to 2023 and checked on
-part A.** Part A has been looked at too often to find anything on it
-again: 24 ideas, about 130 table cells and 11 more tries in the
-[Pine reviews](audits/self-review-2027-01-01.md). An idea must now pass
-on the old years first and on part A second. Part B is not touched.
+**New ideas are developed on 2016 to 2023 and checked on part A.**
+Part A has been looked at too often to find anything on it again:
+39 ideas, including the 11 [Pine tries](audits/pine-reviews-audit-2027-01-01.md)
+made before this rule, and about 130 table cells. An idea must now pass
+on the old years first and on part A second. Idea 39 had no old years,
+so even a yes could only make it a candidate. Part B is not touched.
 
 ## 1 to 3: does the ETF move the right way?
 
@@ -326,6 +327,81 @@ usable regime label. Not tried, and the only open variant: the S&P 500
 index options' gamma, where most of the hedging is, as the label for
 SPY.
 
+## 28 to 32: Student-t Adaptive Trend
+
+QuantAlgo's trend reading points the same way as the 9/20 moving
+averages on 90.9% of scored bars. Its correlation with the net score
+is 0.72. Does it add anything?
+
+All three Pine reviews below used part A before costs. One session
+counts as one observation for t. Here the bar was the same sign in
+both halves and |t| of at least 2.6. None passed.
+
+| Idea | Try | Count | Result | t |
+|---|---|---|---|---|
+| 28 | Enter when the reading turns, hold to the close | 1,344 entries | −0.24 bp | −0.2 |
+| 29 | Leave an opening-range trade when the reading turns against it, minus holding to the close | 2,117 entries | −2.68 bp | −1.3 |
+| 30 | The same exit on all 13 modules | 41,401 entries | −0.69 bp | −0.9 |
+| 31 | Call it a trend day when the reading agrees with the day's direction, yes minus no | 7,244 half-hour points | −7.06 bp | −1.7 |
+| 32 | Entries on bars the filter treats as outliers (2,364, or 6%) minus the rest | 41,401 entries | +0.010 R | 0.3 |
+
+## 33 to 37: five tries from thirteen scripts
+
+The sign had to agree in both halves, with |t| of at least 3.2 for a
+yes and 2.0 for a lead. None reached even the lower bar.
+
+| Idea | Try | Trades or entries | R | t |
+|---|---|---|---|---|
+| 33 | V. Back into the previous session's value area | 194 | +0.012 | 0.1 |
+| 34 | F. A trap at the last hourly candle's range | 748 | +0.007 | 0.1 |
+| 35 | M. A burst of volume on a 1-minute bar | 4,234 | −0.022 | −1.3 |
+| 36 | A. The scanner's zone entries with absorption minus the rest | 14,687 | −0.017 | −0.8 |
+| 37 | S. A confirmed sweep of a major swing | 663 | +0.040 | 0.9 |
+
+## 38: ATR Z Regime + 15m Bias + VWAP/9-21 Entry
+
+The owner's Pine strategy lost in both halves, −0.118 and −0.107 R.
+It missed the same bar as ideas 33 to 37. Fixing the exits reduced
+the loss. That second run was a check, not another try.
+
+| Version | Trades | R | t |
+|---|---|---|---|
+| As written | 216 | −0.111 | −1.09 |
+| With the exits repaired | 235 | −0.028 | −0.43 |
+
+**None of the eleven goes to part B.** Only three tests ruled out a
+move of 0.10 R either way: outlier bars, volume bursts and absorption.
+See the [check of all three reviews](audits/pine-reviews-audit-2027-01-01.md)
+for what the other eight could have missed.
+
+## 39: unusual option volume
+
+Does unusually high near-money call volume relative to put volume in
+the nearest expiry, after allowing for the ETF's own move over the last
+30 minutes, predict a rise over the next 30 minutes?
+
+Alpaca 5-minute option trade bars, every half hour from 10:00 to 15:00
+(to noon on early closes). Go long in the top third of readings, short
+in the bottom third, hold for 30 minutes. This is neither stock volume
+on the scanner's nine stocks (idea 26) nor dealer gamma (idea 27).
+
+Option bars start in February 2024, so there was no development set.
+As written down before any data for this test were read, only part A
+decided the answer. Part B was never requested. Both halves had to be
+positive, with t at least 3.2 for a yes and 2.0 for a lead.
+
+| Entries | Sessions | bp before costs | t | First half, bp | Second half, bp | 95% interval, bp |
+|---|---|---|---|---|---|---|
+| 4,590 | 310 | −0.55 | −1.22 | −0.62 | −0.49 | −1.44 to +0.34 |
+
+The first run read bars after the close on three early-close days
+(−0.52 bp, t −1.14); using the exchange calendar instead gave the
+figures above and the same answer.
+
+**No.** This rules out a gain of 2 bp or more in the stated direction
+before costs. It says nothing about signed volume, quotes or other
+holding times.
+
 ## Hypotheses that wait for live entries
 
 These were found on part A after the fact. Part A cannot test them again,
@@ -358,7 +434,7 @@ until then.
 ## Limits
 
 Option prices are past trades with an assumed spread, not quotes. Prices are
-not adjusted for dividends. Ideas 5 to 25 and 27 use SPY and QQQ only, so
+not adjusted for dividends. Ideas 5 to 25 and 27 to 39 use SPY and QQQ only, so
 "the other ETF" is one ETF and not market breadth. Idea 26 uses nine
 stocks chosen with hindsight. Idea 27 rests on a vendor's model whose
 method changed in March 2022. The research scripts are
