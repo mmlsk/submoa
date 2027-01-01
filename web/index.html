@@ -8,19 +8,25 @@
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="preload" href="/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/barlow-500.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/barlow-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
   <h1>
-    <svg viewBox="0 0 26 26" width="26" height="26" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.5"><circle cx="13" cy="13" r="9.5"/><path d="M13 1.5V6M13 20v4.5M1.5 13H6M20 13h4.5"/></g><circle cx="13" cy="13" r="2.4" fill="var(--signal)"/></svg>
+    <svg viewBox="0 0 26 26" width="24" height="24" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.5"><circle cx="13" cy="13" r="9.5"/><path d="M13 1.5V6M13 20v4.5M1.5 13H6M20 13h4.5"/></g><circle cx="13" cy="13" r="2.4" fill="var(--signal)"/></svg>
     SubMOA
   </h1>
   <div class="status" id="status">Loading</div>
 </header>
 <div class="alert" id="alert" role="status"></div>
+<div class="skeleton" id="loading" aria-hidden="true">
+  <div class="panel sk-state"><i style="width:36%;height:16px"></i><i style="width:54%;height:36px"></i><i style="width:72%;height:14px"></i></div>
+  <div class="panel sk-day"><i style="width:100%;height:36px"></i><i style="width:100%;height:36px"></i><i style="width:100%;height:36px"></i><i style="width:100%;height:260px"></i></div>
+  <div class="panel sk-cond"><i style="width:52%;height:16px"></i><i style="width:100%;height:220px"></i></div>
+</div>
 <main id="main" hidden>
-  <section class="state" id="state" aria-label="Now"></section>
+  <section class="panel state" id="state" aria-label="Now"></section>
 
   <section class="panel day" id="day" aria-label="Scores and today's chart">
     <div class="rulers" id="rulers" role="tablist" aria-orientation="vertical" aria-label="Score of each ETF"></div>
@@ -49,12 +55,12 @@
     <p id="beside"></p>
   </section>
 
-  <section class="test" aria-label="Pass or fail test">
+  <section class="panel test" aria-label="Pass or fail test">
     <div class="head"><h2>Pass or fail test</h2><span id="rule-note"></span></div>
     <div class="chart" id="rule" role="img"></div>
   </section>
 
-  <section class="channels" aria-label="Data channels">
+  <section class="panel channels" aria-label="Data channels">
     <div class="head"><h2>Data channels</h2><span id="channels-note"></span></div>
     <ul id="channels"></ul>
   </section>
