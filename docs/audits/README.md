@@ -16,3 +16,4 @@ full-data audit lives at the repo root (`AUDIT-2026-12-15.md`).
 | 2026-12-26 | `outlier-threads-sniper-audit-2026-12-26.md` | Pulse participation became shadow J |
 | 2026-12-26 | `desk2quant-free-data-sniper-audit-2026-12-26.md` | No new live inputs; borrowed Treasury rate, provenance, IV skew recording |
 | 2026-12-28 | `sniper-full-project-audit-2026-12-28.md` | GO verdict; 13 freeze-safe bugs fixed before F/G/H/J go-live |
+| 2026-12-31 | `strategy-review-2026-12-31.md` | Score has no predictive value on SPY/QQQ past sessions; do not re-weight. Built record-only regime reading + module ledger (`docs/modules.md`) |

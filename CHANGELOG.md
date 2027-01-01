@@ -12,6 +12,18 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.2.0
+
+- `submoa modules`: every component of the score is followed as its own
+  small strategy, with its own entry, stop, target and three results.
+  Entries go to `modules.db`, a database of their own.
+- A trend-day reading is stored beside each entry. It is unproven: seven
+  definitions were tried on past sessions and none passed.
+- `python3 history_modules.py A` prints the same table for past sessions.
+- Backups include `modules.db` when it exists.
+- Signals, paper trades, the pass or fail rule and scoring are unchanged.
+  Rules and results: `docs/modules.md`.
+
 ## 2.1.0
 
 - `BACKUP_BUCKET` sends every backup from a Google Cloud server to Cloud

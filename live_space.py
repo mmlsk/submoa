@@ -39,6 +39,7 @@ import live_page
 import live_paper
 import live_phone
 import live_rule
+import module_ledger
 from data_quality import assess_bars, error_record
 from live_phone import make_topic, notify, ntfy_url
 from scanner import Config, scan
@@ -70,9 +71,10 @@ COMMANDS = {
     "alerts": "make or show the ntfy topic and send a test",
     "connect": "add your Freedom24 key and compare its quotes",
     "disconnect": "remove that key from this Mac",
-    "backup": "copy both databases now and read the copy back",
+    "backup": "copy the databases now and read the copy back",
     "restore": "put a copy into an empty data folder: restore COPY",
     "report": "running figures, not a verdict",
+    "modules": "each setup on its own: entries and results so far",
     "verdict": "the pass/fail rule, at its fixed looks only",
     "run": "run in this window until Ctrl+C",
     "once": "one scan and one quote pass"}
@@ -152,6 +154,7 @@ class Space:
         self.home = home
         self.ledger = os.path.join(home, "ledger.db")
         self.paper = os.path.join(home, "paper.db")
+        self.modules = os.path.join(home, "modules.db")
         self.state = os.path.join(home, "sniper_state.json")
         self.live = os.path.join(home, "live_paper.json")
         self.chart = os.path.join(home, "chart.json")
@@ -227,6 +230,7 @@ class Space:
                     lf.write_state_snapshot(conn, symbol, entries, bars)
                     self.newest[symbol] = bars[-1].ts
                     self.draw(symbol, bars, entries)
+                    self.apart(symbol, bars)
                 except Exception as exc:  # logged, never a made-up bar
                     conn.rollback()
                     errors[symbol] = f"{type(exc).__name__}: {exc}"
@@ -249,6 +253,15 @@ class Space:
             write_json(self.chart, self.charts)
         except Exception as exc:
             print(f"chart {symbol}: {type(exc).__name__}: {exc}",
+                  file=sys.stderr, flush=True)
+
+    def apart(self, symbol, bars):
+        """Each module's own entries. A fault here never costs a signal."""
+        try:
+            module_ledger.run_pass(self.modules, symbol, bars,
+                                   self.clock(), VERSION)
+        except Exception as exc:
+            print(f"modules {symbol}: {type(exc).__name__}: {exc}",
                   file=sys.stderr, flush=True)
 
     def page_data(self, now, scanned):
@@ -846,6 +859,12 @@ def main(argv=None):
         sent = notify("SubMOA alerts work", "This is a test.")
         print("Test sent" if sent else "The test could not be sent")
         return 0 if sent else 1
+    if args.command == "modules":
+        if not os.path.exists(space.modules):
+            print("No module entries yet", file=sys.stderr)
+            return 1
+        print(module_ledger.text(module_ledger.read(space.modules)))
+        return 0
     if args.command in ("report", "verdict"):
         if not (os.path.exists(space.ledger)
                 and os.path.exists(space.paper)):

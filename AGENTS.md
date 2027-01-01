@@ -73,6 +73,7 @@ modify in place.
 | `deploy/` | Installer and systemd unit for a server. Guide: `docs/server.md` |
 | `live_page.py` `web/` | The live space's page: display data, server, HTML, CSS and JavaScript. Draws stored figures, never scores or judges |
 | `live_rule.py` | `submoa verdict`: pre-registered pass/fail rule for the live space from 2027-01-04; read-only. Rule: `docs/live-space-rule.md` |
+| `module_ledger.py` `regime.py` `history_modules.py` | `submoa modules`: each component followed as its own small strategy, with a trend-day reading beside it. Own database, records only, feeds nothing. Rules and past-session results: `docs/modules.md` |
 | `break_retest.py` `gex_shadow.py` `retrace_fvg.py` `cluster_exposure.py` `pulse_participation.py` | Shadows E/F/G/H/J |
 | `premium.py` `premium_r.py` | Shadow D gate; premium-adjusted parallel R |
 | `iv_history.py` `mboum_iv.py` | Daily ATM IV, record-only skew/term, IV-rank snapshots |
