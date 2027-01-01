@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
+import context
 import history_modules
 import history_replay as hr
 import module_ledger as ml
@@ -50,7 +51,7 @@ class TestEntries(unittest.TestCase):
         scored = [s for s in states if s["evaluated"]
                   and s["ts"][:10] == DAY.isoformat()]
         at = {s["ts"]: i for i, s in enumerate(scored)}
-        fires = [f for f in ml.fires(BARS) if f["module"] != ml.NOISE]
+        fires = [f for f in ml.fires(BARS) if f["module"] in ml.SCORED]
         for f in fires:
             own, other = ("call_components", "put_components") \
                 if f["direction"] == "CALL" \
@@ -90,6 +91,18 @@ class TestEntries(unittest.TestCase):
                          [(f["module"], f["signal_ts"]) for f in usual])
         self.assertEqual({f["regime"]["label"] for f in got}, {"unknown"})
         self.assertIn("KeyError", got[0]["regime"]["reason"])
+
+    def test_a_context_fault_leaves_every_setup_with_the_reason(self):
+        with mock.patch.object(context, "together",
+                               side_effect=KeyError("x")):
+            got = ml.fires(BARS)
+        usual = [f for f in ml.fires(BARS) if f["module"] in ml.SCORED
+                 or f["module"] == ml.NOISE]
+        self.assertEqual([(f["module"], f["signal_ts"]) for f in got],
+                         [(f["module"], f["signal_ts"]) for f in usual])
+        self.assertIn("KeyError", got[0]["context"]["reason"])
+        self.assertEqual(ml.known(ml.flat(got[0], "SPY"))["others"],
+                         "unknown")
 
     def test_too_few_bars(self):
         self.assertEqual(ml.fires(BARS[:59]), [])
@@ -184,7 +197,7 @@ class TestOutcome(unittest.TestCase):
 def passes(path, start, end):
     """Run a pass after each of these bars, seen a minute late."""
     for cut in range(start, end + 1):
-        ml.run_pass(path, "SPY", BARS[:cut],
+        ml.run_pass(path, "SPY", {5: BARS[:cut]},
                     BARS[cut - 1].ts + timedelta(minutes=6), "9.9.9")
 
 
@@ -219,6 +232,7 @@ class TestLedger(unittest.TestCase):
         live = ml.read(self.path)
         session = [b for b in BARS if b.ts.date() == DAY]
         told = [{**f, **ml.outcome(f, session)} for f in ml.fires(BARS)]
+        self.assertEqual({r["timeframe"] for r in live}, {5})
         told = [t for t in told if t["status"] == "closed"]
         self.assertGreater(len(live), 20)
         self.assertEqual(len(live), len(told))
@@ -236,21 +250,22 @@ class TestLedger(unittest.TestCase):
     def test_a_second_pass_adds_and_changes_nothing(self):
         self.copy()
         before = self.rows()
-        again = ml.run_pass(self.path, "SPY", BARS,
+        again = ml.run_pass(self.path, "SPY", {5: BARS},
                             BARS[-1].ts + timedelta(hours=3))
-        self.assertEqual(again, {"new": 0, "closed": 0})
+        self.assertEqual(again, {"new": 0, "closed": 0, "errors": {}})
         self.assertEqual(self.rows(), before)
 
     def test_entries_found_afterwards_are_late_and_left_out(self):
         cut = len(BARS) - 20
-        ml.run_pass(self.path, "SPY", BARS[:cut],
+        ml.run_pass(self.path, "SPY", {5: BARS[:cut]},
                     BARS[cut - 1].ts + timedelta(minutes=6))
         rows = self.rows()
         newest = BARS[cut - 1].ts.isoformat()
         self.assertGreater(len(rows), 10)
         for row in rows:
             self.assertEqual(row["late"], int(row["signal_ts"] != newest))
-        ml.run_pass(self.path, "SPY", BARS, BARS[-1].ts + timedelta(hours=1))
+        ml.run_pass(self.path, "SPY", {5: BARS},
+                    BARS[-1].ts + timedelta(hours=1))
         self.assertTrue(all(r["late"] for r in self.rows()[len(rows):]))
         self.assertEqual([r["late"] for r in self.rows()[:len(rows)]],
                          [r["late"] for r in rows])
@@ -263,7 +278,7 @@ class TestLedger(unittest.TestCase):
         at = BARS[cut - 1].ts + timedelta(minutes=5)
         for minutes, late in ((5, 0), (6, 1)):
             path = f"{self.path}.{minutes}"
-            ml.run_pass(path, "SPY", BARS[:cut],
+            ml.run_pass(path, "SPY", {5: BARS[:cut]},
                         at + timedelta(minutes=minutes))
             self.path, keep = path, self.path
             self.assertEqual(self.rows()[-1]["late"], late)
@@ -275,15 +290,16 @@ class TestLedger(unittest.TestCase):
         self.assertTrue(before)
         moved = [Bar(b.ts, b.open * 2, b.high * 2, b.low * 2, b.close * 2,
                      b.volume) for b in BARS]
-        ml.run_pass(self.path, "SPY", moved,
+        ml.run_pass(self.path, "SPY", {5: moved},
                     BARS[-1].ts + timedelta(minutes=6))
         self.assertEqual(self.rows("status='closed'"), before)
 
     def test_each_symbol_keeps_its_own_entries(self):
         passes(self.path, len(BARS) - 12, len(BARS) - 10)
-        ml.run_pass(self.path, "QQQ", BARS[:len(BARS) - 10],
+        ml.run_pass(self.path, "QQQ", {5: BARS[:len(BARS) - 10]},
                     BARS[-11].ts + timedelta(minutes=6))
-        ml.run_pass(self.path, "QQQ", BARS, BARS[-1].ts + timedelta(hours=1))
+        ml.run_pass(self.path, "QQQ", {5: BARS},
+                    BARS[-1].ts + timedelta(hours=1))
         self.assertTrue(self.rows("symbol='SPY' AND status='open'"))
         self.assertFalse(self.rows("symbol='QQQ' AND status='open'"))
 
@@ -294,7 +310,7 @@ class TestLedger(unittest.TestCase):
         later = [Bar(b.ts + timedelta(days=60), b.open, b.high, b.low,
                      b.close, b.volume) for b in BARS]
         with contextlib.closing(ml.connect(self.path)) as conn, conn:
-            self.assertEqual(ml.resolve(conn, "SPY", later), 0)
+            self.assertEqual(ml.resolve(conn, "SPY", 5, later), 0)
         self.assertEqual(self.rows("status='open'"), opened)
 
     def test_reading_cannot_write(self):
@@ -308,6 +324,8 @@ class TestLedger(unittest.TestCase):
 class TestFigures(unittest.TestCase):
     def row(self, day, r, module="orb", **more):
         return {"module": module, "direction": "CALL", "regime": "range",
+                "timeframe": 5, "regime_detail": '{"volume": 1.2}',
+                "context": '{"agree": 1, "of": 2, "events": ["cpi"]}',
                 "signal_ts": f"2027-01-{day:02}T10:00:00",
                 "barrier": "TP" if r > 0 else "SL", "r": r,
                 "bp_60": r * 10, "bp_close": None, **more}
@@ -355,22 +373,65 @@ class TestFigures(unittest.TestCase):
             self.assertEqual(ml.side({"regime": label,
                                       "direction": direction}), side)
 
-    def test_the_table(self):
+    def test_what_was_known_at_the_entry(self):
+        row = self.row(1, 1.0)
+        self.assertEqual(ml.known(row), {
+            "trend": "range", "others": "differ", "day": "event",
+            "volume": "busy"})
+        for change, split, value in (
+                ({"context": '{"agree": 2, "of": 2, "events": ["opex"]}'},
+                 "others", "agree"),
+                ({"context": '{"agree": 2, "of": 2, "events": ["opex"]}'},
+                 "day", "ordinary"),
+                ({"context": '{"agree": 0, "of": 0, "events": null}'},
+                 "others", "unknown"),
+                ({"context": '{"agree": 0, "of": 0, "events": null}'},
+                 "day", "unknown"),
+                ({"regime_detail": '{"volume": 0.7}'}, "volume", "quiet"),
+                ({"regime_detail": '{"volume": null}'}, "volume", "unknown"),
+                ({"context": None}, "day", "unknown")):
+            self.assertEqual(ml.known({**row, **change})[split], value)
+
+    def test_each_timeframe_has_its_own_tables(self):
         rows = [self.row(d, 1.0 if d % 3 else -1.0, bp_close=3.0)
                 for d in range(1, 21)] \
             + [self.row(d, -1.0, "fvg", regime="trend_up", bp_close=-2.0)
-               for d in range(1, 6)]
+               for d in range(1, 6)] \
+            + [self.row(d, 1.0, timeframe=15, bp_close=9.0)
+               for d in range(1, 4)] \
+            + [self.row(d, 1.0, "rvol_orb") for d in range(1, 3)]
+        tables = ml.summary(rows)
+        self.assertEqual(list(tables), [5, 15])
+        self.assertEqual(tables[5]["modules"]["orb"]["entries"], 20)
+        self.assertEqual(tables[15]["modules"]["orb"]["entries"], 3)
+        known = tables[5]["known"]
+        self.assertEqual(known["trend", "with_trend"]["entries"], 5)
+        self.assertEqual(known["day", "event"]["entries"], 25)  # the 13 only
         told = ml.text(rows, "Test")
-        self.assertIn("Test: 25 entries in 20 sessions", told)
-        self.assertIn(ml.DEFINITION, told)
-        self.assertIn(regime.DEFINITION, told)
-        self.assertIn("not a verdict", told)
+        self.assertIn("Test: 30 entries in 20 sessions", told)
+        for part in (ml.DEFINITION, regime.DEFINITION, context.DEFINITION,
+                     "not a verdict", "5-minute bars", "15-minute bars",
+                     "Under watch"):
+            self.assertIn(part, told)
+        self.assertNotIn("1-minute bars", told)
         lines = {}
         for line in told.splitlines():
             lines.setdefault(line[:16].strip(), line)
         self.assertIn("70.0%", lines["orb"])
         self.assertNotIn("vwap", lines)
         self.assertIn("0 entries in 0 sessions", ml.text([]))
+
+    def test_the_cells_under_watch(self):
+        rows = [self.row(d, 1.0, "fvg", regime="trend_up") for d in (1, 2)] \
+            + [self.row(3, 1.0, "fvg", regime="trend_down"),
+               self.row(4, 1.0, "fvg", timeframe=15, regime="trend_up"),
+               self.row(5, 1.0, timeframe=15, bp_close=12.0),
+               self.row(6, 1.0, bp_close=99.0)]
+        orb, fvg = ml.watch(rows)
+        self.assertEqual((orb["entries"], orb["value"]), (1, 12.0))
+        self.assertEqual((fvg["entries"], fvg["sessions"], fvg["value"]),
+                         (2, 2, 1.0))
+        self.assertEqual([cell["entries"] for cell in ml.watch([])], [0, 0])
 
 
 class TestHistory(unittest.TestCase):
@@ -398,8 +459,45 @@ class TestHistory(unittest.TestCase):
         self.assertGreater(len(got), 40)
         self.assertEqual(
             [(g["module"], g["signal_ts"][:19], g["r"]) for g in got], want)
-        self.assertEqual({g["regime"] for g in got} - set(regime.LABELS),
-                         set())
+        self.assertEqual({g["regime"]["label"] for g in got}
+                         - set(regime.LABELS), set())
+
+    def test_wider_bars_are_built_as_the_live_space_builds_them(self):
+        bars = [Bar(b.ts.replace(tzinfo=hr.ET), b.open, b.high, b.low,
+                    b.close, b.volume) for b in BARS]
+        day = bars[-1].ts.date()
+        got = history_modules.entries(bars, [day], 15)
+        wide = context.wider(BARS, 15)
+        session = [b for b in wide if b.ts.date() == day]
+        want = [(f["module"], f["signal_ts"], ml.outcome(f, session)["r"])
+                for f in ml.fires(wide, None, 15, BARS)
+                if ml.outcome(f, session)["status"] == "closed"]
+        self.assertTrue(got)
+        self.assertEqual(
+            [(g["module"], g["signal_ts"][:19], g["r"]) for g in got], want)
+        self.assertEqual({g["timeframe"] for g in got}, {15})
+
+    def test_one_minute_bars_have_four_sessions_behind_them(self):
+        ones = [Bar(b.ts.replace(tzinfo=hr.ET), b.open, b.high, b.low,
+                    b.close, b.volume) for b in BARS]
+        days = sorted({b.ts.date() for b in ones})
+        seen = []
+        with mock.patch.object(ml, "fires", side_effect=lambda bars, *a:
+                               seen.append(bars) or []):
+            history_modules.entries(ones, [days[2], days[-1]], 1, ones)
+        self.assertEqual(len(seen), 1)          # too little behind the first
+        self.assertEqual(sorted({b.ts.date() for b in seen[0]}), days[-5:])
+
+    def test_the_command(self):
+        with mock.patch.object(history_modules, "part",
+                               return_value=[]) as asked, \
+                contextlib.redirect_stdout(None):
+            self.assertEqual(history_modules.main(["A", "15"]), 0)
+            self.assertEqual(history_modules.main(["C"]), 0)
+            self.assertEqual(history_modules.main(["A", "30"]), 2)
+            self.assertEqual(history_modules.main(["A", "x"]), 2)
+        self.assertEqual([call.args for call in asked.call_args_list],
+                         [("A", 15), ("C", 1), ("C", 5), ("C", 15)])
 
 
 if __name__ == "__main__":

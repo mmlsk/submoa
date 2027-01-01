@@ -1,12 +1,16 @@
 # Module ledger and regime reading
 
 **Status:** records only. Nothing here changes a signal, a paper trade or
-the pass/fail rule. Definitions: `modules_v1_2027-01-01` and
-`regime_v1_2027-01-01`. Code: `module_ledger.py`, `regime.py`,
-`history_modules.py`.
+the pass/fail rule. Definitions: `modules_v2_2027-01-01`,
+`regime_v1_2027-01-01`, `context_v1_2027-01-01` and `events_v1_2027-01-01`.
+Code: `module_ledger.py`, `regime.py`, `context.py`, `events.py`,
+`live_modules.py`, `history_modules.py`.
 
-    ./submoa modules              # live sessions so far
-    python3 history_modules.py A  # the same table on past sessions
+    ./submoa modules                 # live sessions so far
+    python3 history_modules.py A     # the same table on past sessions
+    python3 history_modules.py A 15  # on 15-minute bars; also 1
+
+The live page shows the same tables under **Each setup on its own**.
 
 ## Why
 
@@ -37,12 +41,71 @@ nothing fires on them.
 |---|---|
 | The 13 components of `scanner.COMPONENT_MAX` | The component switches on for calls only or puts only |
 | `noise_area` | The regime label turns into `trend_up` (call) or `trend_down` (put) |
+| `rvol_orb` | The first 5-minute bar trades at least its usual volume (mean of the last 14 sessions' first bars, 10 needed); side of the candle |
+| `all_agree` | Every ETF closes on the same side of its own open and its own session VWAP, and did not on the bar before |
+| `event_orb` | The first 5-minute bar after a scheduled release reaches the session: the 09:30 bar on CPI and jobs days, the 14:00 bar on Fed days; side of the candle |
+
+The last three use what the score cannot see: volume against its own
+habit, the other ETFs, and the calendar. `rvol_orb` follows
+[Zarattini, Barbon and Aziz](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4729284),
+who apply it to single stocks; here it is on index ETFs.
+
+## Three bar lengths
+
+The 13 scanner modules run on 1-minute, 5-minute and 15-minute bars, each
+with its own entries, stops and results. The score itself stays on
+5-minute bars.
+
+| Bars | Where they come from | Opening range | An hour is |
+|---|---|---|---|
+| 1 min | One more Yahoo request for each ETF and scan | 15 bars | 60 bars |
+| 5 min | The bars the scan already fetched | 3 bars | 12 bars |
+| 15 min | Built from three 5-minute bars, complete ones only, counted from 09:30 | 1 bar | 4 bars |
+
+The opening range is 15 minutes whatever the bars. `noise_area` and the
+three context modules are read from 5-minute bars and appear in that
+table only. An entry on 1-minute or 15-minute bars gets the regime and
+context of the last 5-minute bar that had closed by then.
+
+**What a tick of cost weighs.** The stop is one ATR, and the ATR shrinks
+with the bar:
+
+| Bars | Median ATR | 1 bp each way round costs |
+|---|---|---|
+| 1 min | 4.7 bp | 0.21 R |
+| 5 min | 12.0 bp | 0.083 R |
+| 15 min | 22.4 bp | 0.045 R |
+
+A setup on 1-minute bars must win five times as much, in R, as the same
+setup on 15-minute bars to pay the same cost.
+
+## What is stored beside an entry
+
+| Field | Meaning |
+|---|---|
+| Regime | The reading below, as before |
+| `agree` of `of` | How many of the other ETFs were on the entry's side (their own open and VWAP), of how many seen |
+| `events` | Scheduled releases that day: `cpi`, `jobs`, `fomc`, and `opex` on the third Friday |
+| `out` | The ones already published at the entry |
+
+Dates are the published ones, 2024 to 2027: the
+[Federal Reserve's calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm)
+and the Bureau of Labor Statistics schedules for
+[CPI](https://www.bls.gov/schedule/news_release/cpi.htm) and
+[the jobs report](https://www.bls.gov/schedule/news_release/empsit.htm).
+Outside those years the field is unknown and says where the calendar
+ends, never "no event". The list in `events.py` has to be extended once a
+year, when the next schedules are published.
+
+Only SPY and QQQ have past bars here, so "the other ETFs" is one ETF in
+past sessions and two live. It is a weak stand-in for market breadth,
+which needs the sector ETFs.
 
 ## Result of an entry
 
 | Rule | Value |
 |---|---|
-| Entry | Open of the next 5-minute bar. No such bar, or a missing one: `no_entry` |
+| Entry | Open of the next bar of the same length. No such bar, or a missing one: `no_entry` |
 | Stop and target | One ATR from the entry, ATR as the scanner had it on the firing bar |
 | Both touched in one bar | Counts as the stop |
 | Gap through the stop | Filled at that bar's open, so a loss can exceed 1 R |
@@ -54,10 +117,10 @@ the exit decides more than the entry:
 | Column | Meaning |
 |---|---|
 | `r` | Stop or target, whichever came first, in ATR; at the end if neither |
-| `bp_60` | Move in the entry's direction after 12 bars, in bp; to the end if the session ends sooner |
+| `bp_60` | Move in the entry's direction after one hour of bars, in bp; to the end if the session ends sooner |
 | `bp_close` | The same to the end of the session |
 
-All three are before costs. One bp each way round is about 0.09 R.
+All three are before costs; the table above says what a bp weighs.
 
 ## Regime reading
 
@@ -86,41 +149,62 @@ time, instead of being recomputed with hindsight.
 
 ## What the live space does
 
-After each symbol's scan, `live_space.py` passes the same bars to
-`module_ledger.run_pass`. It writes to `live_data/modules.db`, a database
-of its own. A fault in it is printed to the log and costs nothing else:
-the signal, the paper trade and the chart are already done.
+After the scan of all three ETFs, and after the signal ledger is closed,
+`live_space.py` hands the fetched bars to `live_modules.run`. It writes
+to `live_data/modules.db`, a database of its own, and then
+`live_data/modules.json` for the page. A fault in it, in one ETF or one
+bar length, is printed to the log and costs nothing else: the signal,
+the paper trade and the chart are already done.
 
-- **Late entries.** An entry is marked late when a newer bar already
-  existed, or when its bar had closed more than five minutes before. It
+- **1-minute bars are seen once in five minutes.** The scan runs every
+  five minutes, so only the newest 1-minute bar is recorded in time. The
+  four before it are late. Live 1-minute figures therefore grow from one
+  bar in five; past sessions use all of them.
+- **If Yahoo refuses the 1-minute bars,** that ledger waits an hour. The
+  scan is not slowed or paused. `MINUTE_BARS=off` switches the extra
+  requests off altogether.
+
+- **Late entries.** An entry is marked late when a newer bar of its
+  length already existed, or when its bar had closed more than five
+  minutes before. It
   was not seen when it happened, so it is kept and left out of the
   figures. After a restart the earlier entries of that session are late.
 - **Closed rows are final.** Only open rows are updated. An entry whose
   bars are no longer in the fetched month stays open and is never guessed.
+- **Earlier entries.** The first version's table is kept as `fires_v1`
+  and its rows are carried over as 5-minute entries.
 - **Backup.** `modules.db` is copied with the other two databases when it
   exists. If it cannot be copied the manifest says so under `left_out`,
   and the copy of the ledger and the paper trades still counts.
 
 ## Reading the table
 
-`submoa modules` prints one row per module: entries, wins, a cautious win
-rate, and the three results with a t-value in brackets.
+`submoa modules` prints, for each bar length, one row per module: entries,
+wins, a cautious win rate, and the three results with a t-value in
+brackets.
 
 - **t counts a session as one piece of news.** Entries of one day, in
   either ETF, rise and fall together. Treated as separate they would
   overstate every t several times over.
 - **Cautious win rate.** The win rate with 50 coin-flip trades mixed in.
   Twelve wins in fifteen reads 80%; cautiously it reads 57%.
-- **The star.** 14 modules times 3 results is 42 cells, and about two of
-  any 42 pass t = 2 by luck. A star marks the cells that survive
+- **The star.** The 5-minute table has 17 modules times 3 results, 51
+  cells, and about two of any 51 pass t = 2 by luck. A star marks the
+  cells that survive
   [Benjamini and Hochberg's](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
-  rule at a false-discovery rate of 10%.
+  rule at a false-discovery rate of 10%, counted within one table.
 - **How many entries are enough.** An edge of 0.10 R needs about 800
   entries to show; 0.05 R about 3,200. The table is a running figure and
   never a verdict.
 
-The second table splits each module by the regime at the entry, seen from
-the entry's side: with the trend, against it, range or unknown.
+The second table pools the score's 13 modules and splits them by what was
+known at the entry: with or against the trend label, other ETFs agreeing
+or not, release day or ordinary day, volume above or below its usual.
+
+**Under watch** lists the two cells from past sessions that are being
+followed in live entries, with where each stands and how many entries it
+needs. They are listed in `module_ledger.WATCH` and explained in
+[the ideas log](strategy-search.md).
 
 ## Past sessions
 
@@ -130,7 +214,10 @@ before it and nothing after it. It refuses part B, which stays sealed;
 as in the history test, the weeks before part C only warm the
 indicators up and no session of them is scanned.
 
-### Part A: 2024-02-05 to 2025-05-30, 331 sessions, 42,397 entries
+### Part A, 5-minute bars: 2024-02-05 to 2025-05-30, 331 sessions
+
+42,397 entries of the first 14 modules, exactly as in the first version,
+and 3,671 of the three context modules.
 
 | Module | Entries | Wins | 1-ATR exits, R (t) | After 60 min, bp (t) | To the close, bp (t) |
 |---|---|---|---|---|---|
@@ -148,6 +235,9 @@ indicators up and no session of them is scanned.
 | open_price | 1,526 | 47.2% | −0.057 (−1.8) | −0.12 (−0.1) | −4.30 (−1.5) |
 | htf_mtf_bias | 1,086 | 48.5% | −0.034 (−1.0) | −0.91 (−0.7) | −1.89 (−0.9) |
 | noise_area | 996 | 51.5% | 0.031 (0.8) | 1.04 (0.4) | 4.75 (0.8) |
+| rvol_orb | 265 | 50.2% | 0.004 (0.1) | 4.37 (1.0) | 4.56 (0.4) |
+| all_agree | 3,324 | 48.5% | −0.029 (−1.1) | 2.08 (2.4) | 5.09 (1.6) |
+| event_orb | 82 | 42.7% | −0.146 (−1.1) | 11.17 (1.2) | 0.95 (0.1) |
 
 What it says:
 
@@ -160,10 +250,77 @@ What it says:
   A result that lives in one half is a lead.
 - **The trend label adds nothing on its own.** Its entries, 996 of them,
   gain 4.75 bp to the close with t 0.8.
+- **None of the three context modules is a strategy.** The first bar on
+  high volume gains 4.56 bp to the close with t 0.4. All ETFs agreeing
+  gains 5.09 bp (t 1.6), −3.03 bp in the first half and +14.45 bp in the
+  second. Release days give 82 entries, far too few.
 
-Part C (2026-10-07 to 2026-12-30, 59 sessions, 7,120 entries) looks
-better in most rows and proves nothing: those months were already used
-to choose the live rules. `python3 history_modules.py C` prints it.
+Part C (2026-10-07 to 2026-12-30, 59 sessions) looks better in most rows
+and proves nothing: those months were already used to choose the live
+rules. `python3 history_modules.py C` prints it.
+
+### Part A, 1-minute bars: 193,139 entries
+
+| Module | Entries | Wins | 1-ATR exits, R (t) | After 60 min, bp (t) | To the close, bp (t) |
+|---|---|---|---|---|---|
+| structure | 10,526 | 51.0% | 0.020 (1.9) | 0.74 (2.3) | 0.88 (1.5) |
+| bos_mss | 19,705 | 50.0% | 0.000 (0.0) | 0.59 (1.2) | 0.15 (0.2) |
+| ema_cross | 10,116 | 51.3% | 0.027 (2.4) | 0.41 (1.7) | 0.29 (1.2) |
+| vwap | 12,369 | 49.7% | −0.006 (−0.5) | −0.25 (−0.5) | −0.39 (−0.4) |
+| orb | 4,904 | 51.4% | 0.028 (1.6) | 3.43 (2.5) | 4.79 (1.8) |
+| momentum_flip | 21,828 | 50.3% | 0.005 (0.7) | 0.22 (0.8) | 0.44 (1.4) |
+| liquidity_sweep | 20,511 | 50.0% | −0.000 (−0.1) | 0.03 (0.1) | 0.00 (0.0) |
+| fvg | 46,128 | 50.0% | 0.000 (0.1) | −0.04 (−0.1) | 0.41 (0.6) |
+| supply_demand | 25,542 | 49.1% | −0.018 (−2.5) | 0.13 (0.5) | 1.07 (1.7) |
+| volume_profile | 14,593 | 50.8% | 0.016 (2.1) | 0.17 (1.5) | 0.09 (0.6) |
+| pdh_pdl | 2,387 | 49.8% | −0.002 (−0.1) | 0.07 (0.1) | −0.03 (−0.0) |
+| open_price | 3,403 | 47.8% | −0.044 (−2.2) | −0.62 (−0.6) | −3.65 (−1.4) |
+| htf_mtf_bias | 1,127 | 48.4% | −0.031 (−1.0) | −0.74 (−0.6) | −1.73 (−0.8) |
+
+All 13 together: +0.001 R (t 0.5). The best row is +0.028 R against a
+cost of 0.21 R for a single bp. No star. Faster bars give more entries
+and no more edge.
+
+### Part A, 15-minute bars: 14,546 entries
+
+| Module | Entries | Wins | 1-ATR exits, R (t) | After 60 min, bp (t) | To the close, bp (t) |
+|---|---|---|---|---|---|
+| structure | 674 | 44.0% | −0.096 (−2.6) | −1.98 (−1.4) | −8.47 (−2.1) |
+| bos_mss | 860 | 49.1% | −0.030 (−0.7) | 1.19 (0.6) | 2.09 (0.8) |
+| ema_cross | 459 | 49.1% | −0.036 (−0.8) | −0.14 (−0.0) | 0.06 (0.0) |
+| vwap | 1,946 | 47.9% | −0.038 (−1.3) | −0.60 (−0.5) | −1.78 (−0.6) |
+| orb | 1,045 | 51.8% | 0.028 (0.7) | 4.17 (2.3) | 8.28 (2.9) |
+| momentum_flip | 921 | 48.8% | −0.043 (−1.1) | −1.02 (−0.5) | −2.58 (−0.9) |
+| liquidity_sweep | 813 | 50.8% | 0.017 (0.4) | −0.63 (−0.3) | −0.56 (−0.2) |
+| fvg | 2,144 | 50.2% | 0.001 (0.0) | 0.75 (0.7) | 1.05 (0.6) |
+| supply_demand | 992 | 53.3% | 0.073 (2.2) | 0.47 (0.3) | 2.81 (1.1) |
+| volume_profile | 2,381 | 49.2% | −0.026 (−1.5) | −0.36 (−0.6) | −0.14 (−0.1) |
+| pdh_pdl | 581 | 42.8% | −0.117 (−2.3) | 0.02 (0.0) | 0.86 (0.2) |
+| open_price | 825 | 46.2% | −0.075 (−1.8) | 0.29 (0.2) | −6.53 (−1.2) |
+| htf_mtf_bias | 905 | 47.7% | −0.039 (−1.1) | −0.58 (−0.4) | −2.02 (−0.8) |
+
+All 13 together: −0.023 R (t −1.7). No star within the table. One row
+was asked about before the table was made, and it is the one that
+stands out: the opening-range break held to the close. It is treated in
+[the ideas log](strategy-search.md), with its weak points.
+
+### What was known at the entry, 5-minute bars
+
+The score's 13 modules together, part A:
+
+| Known at the entry | Entries | Wins | 1-ATR exits, R (t) | To the close, bp (t) |
+|---|---|---|---|---|
+| Other ETF agrees | 21,875 | 49.9% | −0.004 (−0.2) | 2.73 (1.1) |
+| Other ETF differs | 19,526 | 48.9% | −0.020 (−1.8) | −2.69 (−1.3) |
+| Release day | 5,058 | 47.7% | −0.048 (−1.7) | −0.94 (−0.5) |
+| Ordinary day | 36,343 | 49.7% | −0.006 (−0.8) | 0.33 (0.6) |
+| Volume above usual | 18,621 | 50.0% | −0.000 (−0.0) | 0.59 (0.6) |
+| Volume below usual | 22,780 | 49.0% | −0.021 (−2.1) | −0.17 (−0.3) |
+
+Every difference points the way one would guess, and none is large
+enough to act on: agree minus differ +0.017 R (t 0.7), release minus
+ordinary −0.041 R (t −1.5), busy minus quiet +0.021 R (t 1.4). The bar
+was t 2.8 with the same sign in both halves.
 
 ### Setups with and against the trend label
 
@@ -214,15 +371,21 @@ anything needs its own pre-registered test first.
 
 ## Counted honestly
 
-This work looked at 7 regime definitions, 42 module cells on part A, the
-with-or-against-trend split, and one cell inside it. The review before it
-looked at about 24 more. Anything taken from these tables into a strategy
+This work looked at 7 regime definitions, 129 module cells on part A
+over three bar lengths, four splits by what was known at the entry, and
+ten questions written down beforehand, of which one passed. The review
+before it looked at about 24 more. All of it is listed in
+[the ideas log](strategy-search.md). Anything taken from these tables
+into a strategy
 has to be tested on sessions none of them saw: live entries from here on,
 or part B, once, for one candidate.
 
 ## Limits
 
 - SPY and QQQ only in the past sessions; the live ledger also has IWM.
+- Past 1-minute sessions see the session and the four before it, which
+  is what Yahoo gives live. Indicators that need a longer memory start
+  each window cold.
 - Entries are the next bar's open and exits are bar prices. No spread, no
   option. A module that looks good here still has to survive both.
 - Modules overlap. Several often fire on the same bar, so rows of the
