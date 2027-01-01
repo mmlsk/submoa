@@ -46,7 +46,7 @@
 .modules .grid { overflow-x: auto; }
 .modules .row {
   display: grid;
-  grid-template-columns: minmax(176px, 1.5fr) 68px 68px 80px repeat(3, minmax(144px, 1fr));
+  grid-template-columns: minmax(176px, 1.5fr) 68px 68px 80px repeat(4, minmax(136px, 1fr));
   align-items: center;
   column-gap: 16px;
   min-height: 40px;
@@ -143,7 +143,7 @@
 @media (max-width: 1024px) {
   .modules .wide { display: none; }
   .modules .row {
-    grid-template-columns: minmax(132px, 1.3fr) 48px 52px repeat(3, minmax(112px, 1fr));
+    grid-template-columns: minmax(132px, 1.3fr) 48px 52px repeat(4, minmax(108px, 1fr));
     column-gap: 12px;
     font-size: 13px;
   }
@@ -155,15 +155,15 @@
   .modules .row.top { display: none; }
   .modules .row {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px 12px;
     padding: 12px 0;
     min-height: 0;
   }
   .modules .row:not(.top):hover { background: none; }
-  .modules .row > span:first-child { grid-column: 1 / 3; }
+  .modules .row > span:first-child { grid-column: 1; }
   .modules .stat-entries { display: none; }
-  .modules .stat-wins { grid-column: 3; font-size: 13px; color: var(--muted); }
+  .modules .stat-wins { grid-column: 2; font-size: 13px; color: var(--muted); }
   .modules .stat-wins::before { content: attr(data-entries) " · "; color: var(--faint); }
   .modules .measure {
     display: flex;

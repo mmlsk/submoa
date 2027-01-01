@@ -12,6 +12,24 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.5.0
+
+- The module ledger stores a fourth result for every entry: a stop half
+  an ATR away, no target, held to the end (`bp_run`), and the largest
+  move against the entry (`worst_bp`). Definition
+  `modules_v3_2027-01-01`. An existing ledger gains the two columns;
+  entries already closed keep them empty. The live page shows the new
+  column.
+- 1-minute bars are now off unless `MINUTE_BARS=on` is set. They added
+  nothing on past sessions and are seen live only one bar in five.
+- `docs/strategy-search.md`: ideas 25 to 27 (small stop, the scanner's
+  stocks on unusual volume, dealer gamma). None holds. Ideas are from
+  now on developed on 2016 to 2023 and checked on part A.
+- `docs/audits/self-review-2027-01-01.md`: what is weak in the research
+  so far, with the checks that were run.
+- `docs/modules.md` gave 8,214 decision points for the trend-day table;
+  the table is part A alone, 6,936.
+
 ## 2.4.0
 
 - The live page draws every reading the scanner stores. A new section,

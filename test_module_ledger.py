@@ -182,6 +182,34 @@ class TestOutcome(unittest.TestCase):
                          ("SL", -1.0, 2))
         self.assertAlmostEqual(got["bp_close"], 200.0)
 
+    def test_the_small_stop_has_no_target(self):
+        session = flat(0, 390)
+        session[-3] = bar(375, 100, 103.1, 99.9, 103.0)     # far past 1 ATR
+        got = ml.outcome(fire(), session)
+        self.assertEqual(got["barrier"], "TP")              # the old exits
+        self.assertAlmostEqual(got["bp_run"], 300.0)        # held to the end
+        self.assertAlmostEqual(got["worst_bp"], 10.0)
+
+    def test_the_small_stop_is_half_an_atr(self):
+        session = flat(0, 390)
+        session[2] = bar(10, 100, 100.1, 99.4, 99.8)        # touches 99.5
+        session[-3] = bar(375, 100, 102.1, 99.9, 102.0)
+        got = ml.outcome(fire(), session)
+        self.assertNotEqual(got["barrier"], "SL")           # 1 ATR held
+        self.assertAlmostEqual(got["bp_run"], -50.0)
+        self.assertAlmostEqual(got["worst_bp"], 60.0)       # to the end
+        gap = flat(0, 390)
+        gap[2] = bar(10, 99.2, 99.3, 99.1, 99.2)            # opens beyond
+        self.assertAlmostEqual(ml.outcome(fire(), gap)["bp_run"], -80.0)
+        put = ml.outcome(fire(direction="PUT"), session)
+        self.assertAlmostEqual(put["bp_run"], -50.0)        # 100.5 touched
+        self.assertAlmostEqual(put["worst_bp"], 210.0)
+
+    def test_an_open_entry_has_no_small_stop_result_yet(self):
+        got = ml.outcome(fire(), flat(0, 70))
+        self.assertEqual(got["status"], "open")
+        self.assertNotIn("bp_run", got)
+
     def test_no_entry(self):
         session = flat(0, 390)
         self.assertEqual(ml.outcome(fire(375), session),
@@ -328,7 +356,8 @@ class TestFigures(unittest.TestCase):
                 "context": '{"agree": 1, "of": 2, "events": ["cpi"]}',
                 "signal_ts": f"2027-01-{day:02}T10:00:00",
                 "barrier": "TP" if r > 0 else "SL", "r": r,
-                "bp_60": r * 10, "bp_close": None, **more}
+                "bp_60": r * 10, "bp_close": None, "bp_run": None,
+                **more}
 
     def test_one_session_counts_as_one_piece_of_news(self):
         values = [1.0, 1.0, 1.0, 1.0, -1.0, -1.0]
@@ -356,7 +385,8 @@ class TestFigures(unittest.TestCase):
 
     def test_only_what_survives_the_number_of_cells_is_marked(self):
         def group(t):
-            return {"r_t": t, "bp_60_t": None, "bp_close_t": None}
+            return {"r_t": t, "bp_60_t": None, "bp_close_t": None,
+                    "bp_run_t": None}
         groups = ml.mark({"a": group(4.0), "b": group(2.1), "c": group(0.3),
                           **{str(n): group(0.1) for n in range(30)}})
         self.assertEqual(groups["a"]["marked"], ["r"])

@@ -724,7 +724,8 @@ class TestPageData(Case):
         def broken(symbol):
             raise ValueError("empty Yahoo response")
         self.space.minute_bars_from = broken
-        with contextlib.redirect_stderr(io.StringIO()) as told:
+        with mock.patch.dict(os.environ, {"MINUTE_BARS": "on"}), \
+                contextlib.redirect_stderr(io.StringIO()) as told:
             result = self.space.tick()
         self.assertEqual(result["scan"]["errors"], {})
         self.assertIn("modules SPY 1: ValueError: empty Yahoo response",

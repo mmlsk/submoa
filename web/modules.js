@@ -15,12 +15,13 @@
   const MEASURES = [
     ["r", "Stop or target", "Stop / target", "R", 3],
     ["bp_60", "After 60 min", "After 60 min", "bp", 2],
-    ["bp_close", "To the close", "To close", "bp", 2]
+    ["bp_close", "To the close", "To close", "bp", 2],
+    ["bp_run", "Small stop", "Small stop", "bp", 2]
   ];
   const STAR = '<svg class="star" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1l1.5 3.1 3.5.5-2.5 2.4.6 3.5L6 8.8 2.9 10.5l.6-3.5L1 4.6l3.5-.5z" fill="currentColor"/></svg>';
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  const signed = (v, d) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(d)}`;
+  const signed = (v, d) => { const size = Math.abs(v).toFixed(d); return `${Number(size) === 0 ? "" : v < 0 ? "−" : "+"}${size}`; };
   const percent = (v) => (v == null ? "–" : `${(100 * v).toFixed(1)}%`);
   let told = null, received = "", minutes = 5;
 
@@ -71,6 +72,7 @@
         cell.t == null ? "" : `, t ${signed(cell.t, 1)}`} in ${cell.entries} entries, ${cell.sessions} sessions`}</span><small>Past sessions: ${
       esc(cell.past)}. Needs ${esc(cell.needs)}.</small></li>`).join("")}</ul>`;
     $("modules-key").textContent = "Before costs. Entry at the next bar's open, stop and target one ATR away, everything closed 10 minutes before the session ends. "
+      + "Small stop, no target: the stop is half an ATR away and the rest is held to that same end; judge it by its average, not by how often it wins. "
       + "t is the result divided by its uncertainty, counting a session as one piece of news: below 2 is chance. "
       + "A star survives the number of cells in its table. None of this changes a signal or a paper trade.";
   }
