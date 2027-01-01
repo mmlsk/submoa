@@ -60,6 +60,7 @@ const openValue = (held) => (held.some((p) => p.usd_now == null) ? null : held.r
 /* Until you pick an ETF, the chart follows the open position. */
 let chosen = sessionStorage.getItem("etf"), selected = chosen || "SPY";
 let data = null, cursor = null, received = "", all = false;
+const unfolded = new Set();
 
 /* ---- drawing helpers ---- */
 
@@ -83,6 +84,98 @@ const put = (id, height, label, body, note = "") => {
   box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" aria-hidden="true">${body(width)}</svg>${note ? `<p class="note">${esc(note)}</p>` : ""}`;
 };
 
+/* ---- motion: a mark glides from the value it had to the value it has ----
+   Nothing waits for an animation: every mark is drawn in its final place first. */
+
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const POSE = { x: (v) => `translateX(${v}px)`, y: (v) => `translateY(${v}px)`, sx: (v) => `scaleX(${v})`, sy: (v) => `scaleY(${v})` };
+const was = new Map(), flight = new Map(), onScreen = new WeakSet();
+
+/* Marks carry data-m (a stable name), data-to (the value) and data-kind (how it moves).
+   A redraw in the middle of a move picks the move up where it was. */
+function settle(root = document) {
+  const now = performance.now();
+  let order = 0;
+  for (const el of root.querySelectorAll("[data-m]")) {
+    const panel = el.closest(".panel");
+    if (panel && !onScreen.has(panel)) continue;
+    const key = el.dataset.m, kind = el.dataset.kind || "sx", to = Number(el.dataset.to);
+    const first = !was.has(key), from = first ? Number(el.dataset.from ?? (kind[0] === "s" ? 0 : to)) : was.get(key);
+    was.set(key, to);
+    let run = flight.get(key);
+    if (run && (run.to !== to || now > run.at + run.ms)) { flight.delete(key); run = null; }
+    if (!run) {
+      if (from === to) continue;
+      run = { from, to, at: now + (first ? Math.min(order++, 16) * 18 : 0), ms: first ? 560 : 380 };
+      flight.set(key, run);
+    }
+    if (still.matches || !el.animate) continue;
+    el.animate([{ transform: POSE[kind](run.from) }, { transform: POSE[kind](run.to) }], { duration: run.ms, delay: run.at - now, easing: EASE, fill: "backwards" });
+  }
+}
+
+/* A panel's marks move when it is first on screen, not while nobody is looking. */
+const watcher = "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    watcher.unobserve(entry.target);
+    onScreen.add(entry.target);
+    settle(entry.target);
+  }
+}, { rootMargin: "0px 0px 120px 0px" }) : null;
+function watch() {
+  for (const panel of document.querySelectorAll("main .panel")) {
+    if (onScreen.has(panel)) continue;
+    if (!watcher || panel.getBoundingClientRect().top < innerHeight) onScreen.add(panel); else watcher.observe(panel);
+  }
+}
+
+/* A short phase on one box: its class is on for a while, and --t says how far in it is,
+   so parts drawn again in the middle carry on instead of starting over. */
+const phases = new Map();
+function phase(id, name, ms) {
+  if (still.matches) return;
+  phases.set(`${id} ${name}`, { id, name, at: performance.now(), ms });
+  setTimeout(() => mark(id), ms + 30);
+}
+function mark(id) {
+  const now = performance.now(), el = $(id);
+  for (const [key, p] of phases) {
+    if (p.id !== id) continue;
+    const on = now < p.at + p.ms;
+    if (el) { el.classList.toggle(p.name, on); el.style.setProperty("--t", `${Math.round(p.at - now)}ms`); }
+    if (!on) phases.delete(key);
+  }
+}
+
+/* A figure counts from what it showed to what it shows. */
+const COUNT = { usd: (v) => signed(v), score: (v) => v.toFixed(2), price: (v) => v.toFixed(2) };
+function count(el, from, to) {
+  const show = COUNT[el.dataset.f], start = performance.now(), ms = 420;
+  if (!show || still.matches || !Number.isFinite(from) || !Number.isFinite(to)) return;
+  const step = (now) => {
+    if (!el.isConnected) return;
+    const p = Math.min(1, (now - start) / ms);
+    el.textContent = show(p === 1 ? to : from + (to - from) * (1 - (1 - p) ** 3));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  step(start);
+}
+/* Run a drawing, then move what changed: figures count, marks glide. */
+function moving(drawing) {
+  const figures = () => new Map([...document.querySelectorAll("[data-live]")].map((el) => [el.dataset.live, el]));
+  const before = new Map([...figures()].map(([key, el]) => [key, [el.textContent, el.dataset.n]]));
+  drawing();
+  for (const [key, el] of figures()) {
+    if (!before.has(key) || before.get(key)[0] === el.textContent) continue;
+    el.classList.add("fresh");
+    if (el.dataset.n != null && before.get(key)[1] != null) count(el, Number(before.get(key)[1]), Number(el.dataset.n));
+  }
+  watch();
+  settle();
+}
+
 /* A score from today's session. Before the first one, the stored score is yesterday's. */
 const scoredToday = (s) => Boolean(s && s.evaluated_ts && !(s.gate_ts && s.gate_ts.slice(0, 10) !== s.evaluated_ts.slice(0, 10)));
 const leading = (s) => (s.put_score > s.call_score ? "put" : "call");
@@ -103,7 +196,7 @@ function drawState() {
     const value = openValue(held), one = held.length === 1;
     const fact = (name, content) => `<div><dt>${name}</dt><dd>${content}</dd></div>`;
     box.innerHTML = `<div><h2>${one ? `${contract(held[0].option_ticker)} open since ${clock(held[0].opened_at)}` : `${held.length} positions open`}</h2>
-      <div class="figure">${value == null ? "–" : `<span class="${tone(value)}" data-live="value">${signed(value)}</span>`}<small>${value == null ? "no option quote yet" : "USD if sold now"}</small></div>
+      <div class="figure">${value == null ? "–" : `<span class="${tone(value)}" data-live="value" data-n="${value}" data-f="usd">${signed(value)}</span>`}<small>${value == null ? "no option quote yet" : "USD if sold now"}</small></div>
       <p>${trades.length ? `Closed ${name}: ${money(total)} USD, ${plural(trades.length, "trade")}.` : `Nothing closed ${name}.`}</p></div>${
       held.map((p) => `<section class="position">${one ? "" : `<h3>${contract(p.option_ticker)}<span>since ${clock(p.opened_at)}</span>${p.usd_now == null ? "" : `<b data-live="value-${p.symbol}">${money(p.usd_now)}</b>`}</h3>`}
         <div class="chart" id="scale-${p.symbol}" role="img"></div>
@@ -118,7 +211,7 @@ function drawState() {
       : TRADED.some((etf) => scoredToday(data.state.symbols[etf])) ? "SPY and QQQ are paused. Scores return with the next bars."
         : data.live.coverage ? `First scores at ${clock(Date.parse(data.live.coverage.first_at) + 300000)}.` : "";
   box.innerHTML = `<h2>${open ? "No open position" : "Market closed"}</h2>
-    <div class="figure"><span class="${tone(total)}" data-live="total">${trades.length ? signed(total) : "0.00"}</span><small>USD ${name}, ${trades.length ? plural(trades.length, "trade") : "no trades"}</small></div>
+    <div class="figure"><span class="${tone(total)}" data-live="total"${trades.length ? ` data-n="${total}" data-f="usd"` : ""}>${trades.length ? signed(total) : "0.00"}</span><small>USD ${name}, ${trades.length ? plural(trades.length, "trade") : "no trades"}</small></div>
     ${words ? `<p>${words}</p>` : ""}${trial}`;
 }
 
@@ -158,13 +251,22 @@ function drawRulers() {
     const parts = scored ? Object.entries(PARTS).filter(([key]) => s[`${side}_components`][key] > 0)
       .map(([key, name]) => `<i style="width:${100 * s[`${side}_components`][key] / MOST}%" title="${esc(name)} ${score(s[`${side}_components`][key])}"></i>`).join("") : "";
     if (etf === selected) $("view").setAttribute("aria-labelledby", `tab-${etf}`);
-    return `<button role="tab" id="tab-${etf}" class="ruler${paused ? " paused" : best >= NEEDED ? " reached" : ""}" aria-controls="view" data-etf="${etf}" data-key="${etf}" aria-selected="${etf === selected}" tabindex="${etf === selected ? 0 : -1}"><b>${etf}</b><span class="num price" data-live="price-${etf}">${num(price)}</span><span class="num">${change == null ? "" : `${signed(change)}%`}</span><span class="track"><span class="fill" style="width:100%">${parts}</span></span><span class="told" data-live="told-${etf}">${told}</span></button>`;
+    return `<button role="tab" id="tab-${etf}" class="ruler${paused ? " paused" : best >= NEEDED ? " reached" : ""}" style="--i:${ETFS.indexOf(etf)}" aria-controls="view" data-etf="${etf}" data-key="${etf}" aria-selected="${etf === selected}" tabindex="${etf === selected ? 0 : -1}"><b>${etf}</b><span class="num price" data-live="price-${etf}"${price == null ? "" : ` data-n="${price}" data-f="price"`}>${num(price)}</span><span class="num">${change == null ? "" : `${signed(change)}%`}</span>${spark(s && s.closes)}<span class="track"><span class="fill" style="width:100%">${parts}</span></span><span class="told" data-live="told-${etf}">${told}</span></button>`;
   }).join("");
+  mark("rulers");
   if ($("axis").childElementCount) return;
   let ticks = "";
   for (let v = 0; v <= MOST; v += 1) ticks += `<i class="${v === NEEDED ? "line" : v % 3 ? "" : "long"}" style="left:${100 * v / MOST}%"></i>`;
   for (const v of [0, 3, 6, NEEDED, MOST]) ticks += `<span class="${v === NEEDED ? "signal" : ""}" style="left:${100 * v / MOST}%">${v === NEEDED ? "9 signal" : v}</span>`;
-  $("axis").innerHTML = `<div>${ticks}</div>`;
+  $("axis").innerHTML = `<em>last 48 bars</em><div>${ticks}</div>`;
+}
+
+/* The closes the scanner stored with the score, as one small line. */
+function spark(closes) {
+  if (!closes || closes.length < 2) return `<span class="spark"></span>`;
+  const low = Math.min(...closes), high = Math.max(...closes), w = 64, h = 20;
+  const at = (v, i) => `${(i * w / (closes.length - 1)).toFixed(1)},${(2 + (h - 4) * (high - v) / (high - low || 1)).toFixed(1)}`;
+  return `<span class="spark"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path class="trace" pathLength="1" d="M${closes.map(at).join("L")}" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/></svg></span>`;
 }
 
 /* ---- the day on one time axis: price, score, VIX, bars received ---- */
@@ -178,7 +280,7 @@ const minuteTime = (chart, minute) => clock(new Date(Date.parse(chart.opens_at) 
 const minuteOf = (chart, iso) => 570 + (Date.parse(iso) - Date.parse(chart.opens_at)) / 60000;
 const vixToday = (chart) => (data.live.vix_today || []).map((p) => [minuteOf(chart, p.quote_at), p.value])
   .filter(([minute]) => minute >= 570 && minute <= 570 + chart.slots * 5);
-let slotWidth = 1, room = 0;
+let slotWidth = 1, room = 0, drawn = "";
 
 function drawPrice() {
   const chart = data.charts[selected];
@@ -214,6 +316,9 @@ function drawPrice() {
   let bottom = zero + half;
   const height = bottom + under;
 
+  /* A chart seen for the first time is drawn once, left to right. */
+  if (drawn !== `${selected} ${chart.date}`) { drawn = `${selected} ${chart.date}`; phase("price", "enter", 760); }
+  mark("price");
   put("price", height, `${selected} on ${day(chart.date)}: last price ${num(last[4])}, VWAP ${num(last[5])}, ${plural(signals.length, "signal")}, ${plural(trades.length, "paper trade")}. Use the arrow keys to read single bars.`, () => {
     let out = "";
     const tickX = g.plot + (g.small ? 8 : 10);
@@ -285,12 +390,14 @@ function drawPrice() {
     }
 
     const body = Math.max(2, Math.min(11, g.slot * 0.64)), at = (minute) => g.x(minute + 2.5);
+    out += `<g class="sweep">`;
     for (const [minute, o, h, l, c] of chart.bars) {
       const colour = c >= o ? "var(--bar-up)" : "var(--bar-down)";
       out += line(at(minute), y(h), at(minute), y(l), `stroke="${colour}"`);
       out += rect(at(minute) - body / 2, y(Math.max(o, c)), body, Math.max(1, Math.abs(y(o) - y(c))), `fill="${colour}"`);
     }
-    out += path(chart.bars.map((b, i) => `${i ? "L" : "M"}${at(b[0]).toFixed(1)},${y(b[5]).toFixed(1)}`).join(""), 'stroke="var(--vwap)" stroke-width="1.5"');
+    out += `</g>`;
+    out += path(chart.bars.map((b, i) => `${i ? "L" : "M"}${at(b[0]).toFixed(1)},${y(b[5]).toFixed(1)}`).join(""), 'class="trace" pathLength="1" stroke="var(--vwap)" stroke-width="1.5"');
     out += results + names;
     for (const signal of signals) {
       const minute = Math.round(minuteOf(chart, signal.signal_ts)), bar = chart.bars.find((b) => b[0] === minute);
@@ -306,11 +413,13 @@ function drawPrice() {
 
     /* Score: call grows up, put grows down. A bar that was not scored stays empty. */
     out += text(0, zero - half - 14, "Score", 'class="ink"') + text(tickX, s(NEEDED) + 4, "9 call", 'class="signal"') + text(tickX, s(-NEEDED) + 4, "9 put", 'class="signal"') + text(tickX, zero + 4, "0");
+    out += `<g class="sweep">`;
     for (const b of chart.bars) {
       [b[6], b[7]].forEach((v, down) => {
         if (v) out += rect(at(b[0]) - body / 2, down ? zero + 1 : s(v), body, half * v / MOST - (down ? 1 : 0), `fill="var(${v >= NEEDED ? "--signal" : v >= Math.max(b[6], b[7]) ? "--bar-up" : "--bar-down"})"`);
       });
     }
+    out += `</g>`;
     out += line(0, zero, g.plot, zero, 'stroke="var(--control)"');
     for (const v of [NEEDED, -NEEDED]) out += line(0, s(v), g.plot, s(v), 'stroke="var(--signal)" stroke-dasharray="1 4" stroke-linecap="round"');
 
@@ -319,7 +428,7 @@ function drawPrice() {
       const vy = (v) => bottom + 36 + 40 * (most - v) / (most - least || 1);
       out += text(0, bottom + 24, "VIX", 'class="ink"');
       out += line(0, bottom + 36, g.plot, bottom + 36, 'class="grid"') + line(0, bottom + 76, g.plot, bottom + 76, 'class="grid"');
-      out += path(vix.map((p, i) => `${i ? "L" : "M"}${g.x(p[0]).toFixed(1)},${vy(p[1]).toFixed(1)}`).join(""), 'stroke="var(--muted)" stroke-width="1.5"');
+      out += path(vix.map((p, i) => `${i ? "L" : "M"}${g.x(p[0]).toFixed(1)},${vy(p[1]).toFixed(1)}`).join(""), 'class="trace" pathLength="1" stroke="var(--muted)" stroke-width="1.5"');
       out += text(tickX, vy(most) + 4, num(most)) + (most - least > 0.005 ? text(tickX, vy(least) + 4, num(least)) : "");
       bottom += 84;
     }
@@ -366,18 +475,51 @@ function drawComponents() {
   }
   const most = Math.max(...Object.values(state.component_max)), lead = today ? leading(state) : "";
   const part = (side, key) => (today ? state[`${side}_components`][key] : null);
-  const track = (side, value, max) => `<div class="${side}${side === lead ? " lead" : ""}" style="width:${100 * max / most}%"><i style="width:${100 * Math.min(1, value / max)}%"></i></div>`;
+  const track = (side, key, max) => {
+    const share = Math.min(1, (part(side, key) || 0) / max);
+    return `<div class="${side}${side === lead ? " lead" : ""}" style="width:${100 * max / most}%"><i data-m="part-${side}-${key}" data-to="${share.toFixed(4)}" style="transform:scaleX(${share.toFixed(4)})"></i></div>`;
+  };
   const cell = (v) => `<b class="${v ? "" : "zero"}">${v ? scoreCol(v) : v == null ? "–" : "0"}</b>`;
   const total = (side, name) => {
-    const v = today ? state[`${side}_score`] : null;
-    return `<div class="${v >= NEEDED ? "signal" : side === lead ? "" : "behind"}">${side === "call" ? `${name} <b data-live="call">${scoreCol(v)}</b>` : `<b data-live="put">${scoreCol(v)}</b> ${name}`}</div>`;
+    const v = today ? state[`${side}_score`] : null, figure = `<b data-live="${side}"${v == null ? "" : ` data-n="${v}" data-f="score"`}>${scoreCol(v)}</b>`;
+    return `<div class="${v >= NEEDED ? "signal" : side === lead ? "" : "behind"}">${side === "call" ? `${name} ${figure}` : `${figure} ${name}`}</div>`;
   };
+  /* The scanner stores by how much one side leads; equal scores lead nowhere. */
+  const ahead = !today || state.edge == null ? "" : state.edge ? `${lead === "put" ? "Put" : "Call"} leads by ${score(state.edge)}` : "Level";
   const plan = today ? state.plan : null, name = plan && (plan.direction === "CALL" ? "call" : "put");
-  $("components").innerHTML = `<div class="sides">${total("call", "Call")}${total("put", "Put")}</div>${
+  const fact = (label, v) => `<div><dt>${label}</dt><dd>${num(v)}</dd></div>`;
+  $("components").innerHTML = `<div class="sides">${total("call", "Call")}<span class="ahead" data-live="ahead">${ahead}</span>${total("put", "Put")}</div>${
     Object.entries(PARTS).map(([key, label]) => {
       const max = state.component_max[key];
-      return `<div class="pair" title="${esc(label)}: at most ${score(max)}">${cell(part("call", key))}${track("call", part("call", key), max)}<span>${label}</span>${track("put", part("put", key), max)}${cell(part("put", key))}</div>`;
-    }).join("")}<dl class="facts plan"><div><dt>${plan ? `Entry if ${name}` : "Entry"}</dt><dd>${num(plan && plan.entry)}</dd></div><div><dt>Stop</dt><dd>${num(plan && plan.stop)}</dd></div><div><dt>Target</dt><dd>${num(plan && plan.tp1)}</dd></div></dl>`;
+      return `<div class="pair" title="${esc(label)}: at most ${score(max)}">${cell(part("call", key))}${track("call", key, max)}<span>${label}</span>${track("put", key, max)}${cell(part("put", key))}</div>`;
+    }).join("")}<div class="plan"><div class="plan-head"><h3>${plan ? `Plan if ${name}` : "Plan"}</h3><span>${plan ? `Target 1 is ${num(plan.rr_tp1)} R away, ATR ${num(plan.atr)}` : "after the first score"}</span></div>
+    <div class="chart" id="plan" role="img"></div>
+    <dl class="facts five">${fact("Stop", plan && plan.stop)}${fact("Entry", plan && plan.entry)}${fact("Target 1", plan && plan.tp1)}${fact("Target 2", plan && plan.tp2)}${fact("Target 3", plan && plan.tp3)}</dl></div>`;
+  drawPlan(plan);
+}
+
+/* The plan for the leading side: stop on the left, the three targets on the right,
+   with the ATR as the unit under the line. */
+function drawPlan(plan) {
+  $("plan").hidden = !plan;
+  if (!plan) return;
+  const up = plan.direction === "CALL" ? 1 : -1, span = Math.abs(plan.tp3 - plan.stop) || 1;
+  put("plan", 46, `Stop ${num(plan.stop)}, entry ${num(plan.entry)}, targets ${num(plan.tp1)}, ${num(plan.tp2)} and ${num(plan.tp3)}`, (width) => {
+    const x = (v) => width * Math.max(0, Math.min(1, up * (v - plan.stop) / span)), base = 26, entry = x(plan.entry);
+    let out = line(0, base, width, base, 'stroke="var(--control)"');
+    out += `<g data-m="plan-risk" data-to="1" style="transform:scaleX(1);transform-origin:${entry.toFixed(1)}px 0">${rect(0, base - 3, entry, 6, 'fill="var(--down)" opacity=".42"')}</g>`;
+    out += `<g data-m="plan-gain" data-to="1" style="transform:scaleX(1);transform-origin:${entry.toFixed(1)}px 0">${rect(entry, base - 3, x(plan.tp1) - entry, 6, 'fill="var(--up)" opacity=".55"')}${rect(x(plan.tp1), base - 3, width - x(plan.tp1), 6, 'fill="var(--up)" opacity=".22"')}</g>`;
+    if (plan.atr > 0 && span / plan.atr < 40) {
+      for (let v = plan.entry - up * plan.atr * Math.floor(up * (plan.entry - plan.stop) / plan.atr + 1e-6); up * (v - plan.tp3) <= 1e-6; v += up * plan.atr) out += line(x(v), base + 6, x(v), base + 11, 'stroke="var(--faint)"');
+      out += text(width, base + 19, "1 mark is 1 ATR", 'text-anchor="end"');
+    }
+    out += line(0.5, base - 9, 0.5, base + 9, 'stroke="var(--down)" stroke-width="1.5"') + line(entry, base - 9, entry, base + 9, 'stroke="var(--text)" stroke-width="1.5"');
+    [plan.tp1, plan.tp2, plan.tp3].forEach((v, i) => {
+      const at = Math.min(width - 0.75, x(v));
+      out += line(at, base - 9, at, base + 9, 'stroke="var(--up)" stroke-width="1.5"') + text(at, 11, String(i + 1), `text-anchor="${i === 2 ? "end" : "middle"}" class="up"`);
+    });
+    return out + text(0, 11, "Stop", 'class="down"') + (entry > 44 && x(plan.tp1) - entry > 26 ? text(entry, 11, "Entry", 'text-anchor="middle" class="ink"') : "");
+  });
 }
 
 /* ---- signals and what became of them ---- */
@@ -400,7 +542,8 @@ function drawSignals() {
     return;
   }
   const trades = Object.fromEntries(live.recent_positions.map((p) => [p.ledger_id, p]));
-  const scores = Object.fromEntries((state.recent_signals || []).map((s) => [s.id, s.score]));
+  const stored = Object.fromEntries((state.recent_signals || []).map((s) => [s.id, s]));
+  const detail = typeof window.signalDetail === "function", unfold = [];
   const chartDate = (symbol) => (data.charts[symbol] || {}).date;
   let shown = "";
   const body = rows.map((s) => {
@@ -413,20 +556,24 @@ function drawSignals() {
     const value = trade && trade.pnl_usd != null ? money(trade.pnl_usd) : none;
     const ends = s.option_ticker && expiry(s.option_ticker) !== day(own) ? `<small title="Expires">${expiry(s.option_ticker)}</small>` : "";
     const icon = `<svg class="arrow" width="11" height="9" aria-hidden="true">${arrow(5.5, up > 0 ? 0 : 9, up, `fill="var(${s.timing === "on_time" ? "--signal" : "--other"})"`)}</svg>`;
-    const mark = scores[s.ledger_id];
+    const mark = (stored[s.ledger_id] || {}).score, wide = detail && unfolded.has(s.ledger_id);
+    if (wide) unfold.push([s, trade, stored[s.ledger_id]]);
+    const fold = detail ? `<td class="fold"><button class="detail" data-key="detail-${s.ledger_id}" data-id="${s.ledger_id}" aria-expanded="${wide}" aria-controls="detail-${s.ledger_id}" title="${wide ? "Hide the details" : "Show the details"}"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Details</span></button></td>` : "";
     let out = "";
     if (own !== shown) {
       const done = (live.results || []).filter((r) => sessionDate(r.closed_at) === own);
-      out = `<tr class="date"><th colspan="9" scope="rowgroup">${weekday(`${own}T12:00:00Z`)}${done.length ? `<span>${plural(done.length, "trade")}, ${signed(done.reduce((sum, r) => sum + r.pnl_usd, 0))} USD</span>` : ""}</th></tr>`;
+      out = `<tr class="date"><th colspan="10" scope="rowgroup">${weekday(`${own}T12:00:00Z`)}${done.length ? `<span>${plural(done.length, "trade")}, ${signed(done.reduce((sum, r) => sum + r.pnl_usd, 0))} USD</span>` : ""}</th></tr>`;
       shown = own;
     }
     return `${out}<tr><td class="wide">${clock(s.first_seen_at)}</td><td class="name">${icon}${own === chartDate(s.symbol)
-      ? `<button class="find" data-key="find-${s.ledger_id}" data-etf="${s.symbol}" data-ts="${s.signal_ts}" title="Show in the chart">${name}</button>` : name}${ends}</td><td class="wide num">${scoreCol(mark)}</td><td class="wide num">${found}</td><td class="what">${what}</td><td class="wide num">${num(s.vix, 1)}</td><td class="quote num">${quote}${trade && trade.exit_bid != null ? `<span class="narrow">, sold ${sold}</span>` : ""}</td><td class="wide num">${sold}</td><td class="result num">${value}</td><td class="meta">${clock(s.first_seen_at)}, score ${scoreCol(mark)}, found after ${found}, VIX ${num(s.vix, 1)}</td></tr>`;
+      ? `<button class="find" data-key="find-${s.ledger_id}" data-etf="${s.symbol}" data-ts="${s.signal_ts}" title="Show in the chart">${name}</button>` : name}${ends}</td><td class="wide num">${scoreCol(mark)}</td><td class="wide num">${found}</td><td class="what">${what}</td><td class="wide num">${num(s.vix, 1)}</td><td class="quote num">${quote}${trade && trade.exit_bid != null ? `<span class="narrow">, sold ${sold}</span>` : ""}</td><td class="wide num">${sold}</td><td class="result num">${value}</td><td class="meta">${clock(s.first_seen_at)}, score ${scoreCol(mark)}, found after ${found}, VIX ${num(s.vix, 1)}</td>${fold}</tr>${
+      wide ? `<tr class="unfolded" id="detail-${s.ledger_id}"><td colspan="10">${window.signalDetail(s, trade, stored[s.ledger_id])}</td></tr>` : ""}`;
   }).join("");
-  const heads = [["Time"], ["Signal"], ["Score", 1], ["Found after", 1], ["What happened"], ["VIX", 1], ["Bid / ask", 1], ["Sold", 1], ["Result, USD", 1]];
+  const heads = [["Time"], ["Signal"], ["Score", 1], ["Found after", 1], ["What happened"], ["VIX", 1], ["Bid / ask", 1], ["Sold", 1], ["Result, USD", 1], ...(detail ? [["", 1]] : [])];
   const count = live.recent_signals.length;
   $("signals").innerHTML = `<table><thead><tr>${heads.map(([h, right]) => `<th scope="col"${right ? ' class="num"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>${
     count > ROWS ? `<button class="more" data-key="more" aria-expanded="${all}">${all ? `Show the last ${ROWS}` : `Show all ${count}`}</button>` : ""}`;
+  for (const row of unfold) window.drawSignalDetail(...row);
 }
 
 /* ---- paper results ---- */
@@ -521,6 +668,7 @@ function drawChannels() {
   $("channels-note").textContent = channels ? `checked ${clock(channels.at)}` : "";
   $("channels").innerHTML = channels ? channels.rows.map(([name, state, detail]) => `<li><b>${esc(name)}</b><span class="ch-state ${STATE[state][1]}">${STATE[state][0]}</span><small>${esc(detail)}</small></li>`).join("")
     : `<li class="faint">The first check runs right after the start.</li>`;
+  if (typeof window.drawBars === "function") window.drawBars();
 }
 
 /* ---- page ---- */
@@ -540,24 +688,31 @@ function drawStatus() {
   $("alert").classList.toggle("soft", !stopped && !live.errors.length);
   const held = live.open_positions, value = openValue(held);
   document.title = held.length ? `${value == null ? "Open" : signed(value)} · ${held.length === 1 ? contract(held[0].option_ticker) : `${held.length} open`} · SubMOA` : "SubMOA";
-  $("notes").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. Running figures are not a verdict. SubMOA ${live.version}.`;
+  $("notes-line").textContent = `Times are Warsaw time. Results are for one contract after 0.65 USD commission each way, bought at the ask and sold at the bid. Running figures are not a verdict. SubMOA ${live.version}.`;
+  /* The notes the scanner and the paper trades store with their figures, word for word. */
+  const notes = [...(live.note ? [live.note] : []), ...(state.notes || [])], list = notes.map((note) => `<li>${esc(note)}</li>`).join("");
+  $("notes-more").hidden = !notes.length;
+  $("notes-count").textContent = `Notes stored with the figures (${notes.length})`;
+  if ($("notes-list").innerHTML !== list) $("notes-list").innerHTML = list;
+  mark("status");
 }
 
 /* One panel that cannot be drawn must not take the others with it. */
 const run = (parts) => { for (const part of parts) { try { part(); } catch (error) { console.error(part.name, error); } } };
-const drawSelected = () => run([drawRulers, drawComponents, drawPrice]);
+/* The readings, the ledger in R and the side tests are drawn by instruments.js. */
+const extra = (name) => (typeof window[name] === "function" ? [window[name]] : []);
+const drawSelected = () => moving(() => run([drawRulers, drawComponents, drawPrice, ...extra("drawReadings")]));
 
 function draw() {
   if ($("loading")) $("loading").hidden = true;
-  $("main").hidden = false;
-  const figures = () => new Map([...document.querySelectorAll("[data-live]")].map((el) => [el.dataset.live, el]));
-  const before = new Map([...figures()].map(([key, el]) => [key, el.textContent]));
-  room = 0;
-  run([drawStatus, drawState, drawRulers, drawComponents, drawPrice, drawOutcomes, drawSignals, drawResults, drawRule, drawChannels]);
-  /* Two open positions make the left column taller; the chart takes up the rest. */
-  room = Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("price").getBoundingClientRect().bottom);
-  if (room > 8) run([drawPrice]); else room = 0;
-  for (const [key, el] of figures()) if (before.has(key) && before.get(key) !== el.textContent) el.classList.add("fresh");
+  if ($("main").hidden) { $("main").hidden = false; phase("rulers", "enter", 900); }
+  moving(() => {
+    room = 0;
+    run([drawStatus, drawState, drawRulers, drawComponents, drawPrice, ...extra("drawReadings"), drawOutcomes, drawSignals, drawResults, ...extra("drawSideTests"), ...extra("drawLedger"), drawRule, drawChannels]);
+    /* Two open positions make the left column taller; the chart takes up the rest. */
+    room = Math.max(0, $("day").getBoundingClientRect().bottom - parseFloat(getComputedStyle($("day")).paddingBottom) - $("price").getBoundingClientRect().bottom);
+    if (room > 8) run([drawPrice]); else room = 0;
+  });
 }
 
 async function refresh() {
@@ -584,6 +739,7 @@ async function refresh() {
   const focused = document.activeElement && document.activeElement.dataset.key;
   const [state, live, charts] = files.map((file) => JSON.parse(file));
   data = { state, live, charts };
+  if (session().open) phase("status", "beat", 900);
   if (!chosen && live.open_positions.length && !live.open_positions.some((p) => p.symbol === selected)) selected = live.open_positions[0].symbol;
   draw();
   if (focused) focusOn(ETFS.includes(focused) ? selected : focused);
@@ -609,7 +765,17 @@ $("rulers").addEventListener("keydown", (event) => {
 $("signals").addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  if (button.dataset.key === "more") { all = !all; run([drawSignals, drawResults]); focusOn("more"); return; }
+  if (button.dataset.key === "more") { all = !all; moving(() => run([drawSignals, drawResults])); focusOn("more"); return; }
+  if (button.classList.contains("detail")) {
+    const id = Number(button.dataset.id);
+    const opened = !unfolded.delete(id);
+    if (opened) unfolded.add(id);
+    moving(() => run([drawSignals, drawResults]));
+    const box = opened && document.querySelector(`#detail-${id} .unfold`);
+    if (box) box.classList.add("just");
+    focusOn(button.dataset.key);
+    return;
+  }
   choose(button.dataset.etf);
   const chart = data.charts[selected], minute = Math.round(minuteOf(chart, button.dataset.ts));
   point(chart.bars.findIndex((b) => b[0] === minute));

@@ -205,6 +205,8 @@ def files(space):
            for name, kind in (
                ("/app.js", "text/javascript; charset=utf-8"),
                ("/style.css", "text/css; charset=utf-8"),
+               ("/instruments.js", "text/javascript; charset=utf-8"),
+               ("/instruments.css", "text/css; charset=utf-8"),
                ("/modules.js", "text/javascript; charset=utf-8"),
                ("/modules.css", "text/css; charset=utf-8"),
                ("/mark.svg", "image/svg+xml"),

@@ -12,6 +12,28 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.4.0
+
+- The live page draws every reading the scanner stores. A new section,
+  **Readings behind the score**, shows the price among its twelve levels
+  and one small instrument for each reading of the scored bar.
+- **Score by condition** says which side leads and draws the plan as a
+  ruler from the stop to the three targets, with the ATR as its unit.
+- **Signals in R** draws how far each signal went against and in favour
+  and where it closed, and the option's return against the ETF's move.
+- **Side tests** lists A to J with how many signals met each, how many
+  did not and how many are not known, then the option-price estimate.
+- A signal's row unfolds to its own ruler in R, its score by condition,
+  the option quote and its side tests. Data channels show the price bars
+  of each ETF. The notes stored with the figures are under the page.
+- Motion shows change only: figures count, needles glide, a chart is
+  drawn once. "Reduce motion" in the system switches it off.
+- Layout, tablet and phone views and the setup table were tidied.
+- A test keeps the signal line and the chop mark on the page equal to
+  the scanner's own settings.
+- Display only. Signals, paper trades, the pass or fail rule and scoring
+  are unchanged.
+
 ## 2.3.1
 
 - The opening-range break on 15-minute bars is no longer under watch. It

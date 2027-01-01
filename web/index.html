@@ -10,6 +10,7 @@
 <link rel="preload" href="/barlow-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/barlow-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/instruments.css">
 <link rel="stylesheet" href="/modules.css">
 </head>
 <body>
@@ -43,6 +44,19 @@
     <div id="components"></div>
   </section>
 
+  <section class="panel readings" id="readings" aria-label="Readings behind the score">
+    <div class="head"><h2 id="readings-title">Readings behind the score</h2><span id="readings-at"></span></div>
+    <p class="empty" id="readings-empty" hidden>Every reading the 13 conditions are scored from appears here with the first score of the session.</p>
+    <div class="readings-body" id="readings-body">
+      <div class="ladder-side">
+        <h3>Price among its levels</h3>
+        <div class="chart" id="ladder" role="img"></div>
+        <p class="fine">Bars from the left: yesterday's range, the opening range, the value area and the VWAP band. The last column is the distance from the price.</p>
+      </div>
+      <div class="gauges" id="gauges"></div>
+    </div>
+  </section>
+
   <section class="panel ledger" id="ledger" aria-label="Signals and paper trades">
     <div class="head"><h2>Signals and paper trades</h2><span id="ledger-note"></span></div>
     <div id="outcomes"></div>
@@ -56,6 +70,20 @@
     <p id="beside"></p>
   </section>
 
+  <section class="panel rledger" id="rledger" aria-label="Signals in R">
+    <div class="head"><h2>Signals in R</h2><span id="rledger-note"></span></div>
+    <div class="chart" id="excursions" role="img"></div>
+    <div id="rledger-facts"></div>
+    <div class="plan-head sub"><h3>Option return against the ETF move</h3><span id="move-note"></span></div>
+    <div class="chart" id="move" role="img"></div>
+  </section>
+
+  <section class="panel sidetests" id="sidetests" aria-label="Side tests">
+    <div class="head"><h2>Side tests</h2><span id="sidetests-note"></span></div>
+    <div id="sidetests-table"></div>
+    <div id="premium"></div>
+  </section>
+
   <section class="panel test" aria-label="Pass or fail test">
     <div class="head"><h2>Pass or fail test</h2><span id="rule-note"></span></div>
     <div class="chart" id="rule" role="img"></div>
@@ -64,9 +92,10 @@
   <section class="panel channels" aria-label="Data channels">
     <div class="head"><h2>Data channels</h2><span id="channels-note"></span></div>
     <ul id="channels"></ul>
+    <div id="bars" hidden></div>
   </section>
 
-  <section class="modules" id="modules" aria-label="Each setup on its own" hidden>
+  <section class="panel modules" id="modules" aria-label="Each setup on its own" hidden>
     <div class="head"><h2>Each setup on its own</h2><span id="modules-note"></span></div>
     <div class="frames" id="modules-frames" role="tablist" aria-label="Bar length"></div>
     <div id="modules-table"></div>
@@ -74,7 +103,11 @@
     <p class="key" id="modules-key"></p>
   </section>
 </main>
-<footer id="notes"></footer>
+<footer>
+  <p id="notes-line"></p>
+  <details id="notes-more" hidden><summary id="notes-count"></summary><ul id="notes-list"></ul></details>
+</footer>
+<script src="/instruments.js"></script>
 <script src="/app.js"></script>
 <script src="/modules.js"></script>
 </body>

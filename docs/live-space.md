@@ -102,14 +102,24 @@ It draws stored figures and never scores or judges.
 | Top left | What is open and what is it worth now, or how did the day go? |
 | Rulers | How far is each ETF from a signal? The blocks are the conditions that scored. Choosing one changes the chart |
 | Chart | What happened in the session? Price with paper trades drawn from stop to target, score (call up, put down), VIX and bars received, on one time axis |
-| Score by condition | Which of the 13 conditions make up the score? |
-| Signals and paper trades | What became of each signal, and why? |
+| Score by condition | Which of the 13 conditions make up the score, which side leads, and where would the stop and the three targets be? |
+| Readings behind the score | What was measured on the scored bar? The price among its stored levels, and one small instrument for each reading: structure, EMA, VWAP distance, RSI, MACD, sweeps, gaps, zones, trend, efficiency, ATR, pauses |
+| Signals and paper trades | What became of each signal, and why? A row unfolds to its move in R, its score by condition, the option quote and its side tests |
+| Signals in R | How far did each signal go against and in favour, and where did it close? Below it, the option's return against the ETF's move for each paper trade |
+| Side tests | How many signals met each side test A to J, and how did those do? Then the option-price estimate of R. What is not known is drawn as not known |
 | Pass or fail test | How many sessions count, and when is the next look? |
-| Data channels | Is every source working? |
+| Data channels | Is every source working, and are the price bars of each ETF complete? |
 
 Yellow means a signal and nothing else. Green and red mean money, or a
 channel that works or does not. Arrow keys move through the rulers, and
 through single bars once the chart has the focus.
+
+Every figure is one the scanner or the paper trades stored. The marks on
+the scales (9 points, RSI 28, 50 and 72, efficiency 0.15, 0.3 and 1.5
+ATR from VWAP) are the numbers `scanner.py` scores with, and a test
+keeps the 9 points and the 0.15 in step with it. Marks move only to show a change:
+a figure counts to its new value, a needle glides, a chart is drawn once
+when first shown. With "reduce motion" set in the system nothing moves.
 
 ## Rules: `live_paper_v2_2026-12-31`
 
