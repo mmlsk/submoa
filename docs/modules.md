@@ -201,10 +201,12 @@ The second table pools the score's 13 modules and splits them by what was
 known at the entry: with or against the trend label, other ETFs agreeing
 or not, release day or ordinary day, volume above or below its usual.
 
-**Under watch** lists the two cells from past sessions that are being
+**Under watch** lists the cells from past sessions that are being
 followed in live entries, with where each stands and how many entries it
 needs. They are listed in `module_ledger.WATCH` and explained in
-[the ideas log](strategy-search.md).
+[the ideas log](strategy-search.md). The opening-range break on
+15-minute bars was on the list in 2.3.0 and left it when it failed on
+2016 to 2023.
 
 ## Past sessions
 
@@ -301,8 +303,8 @@ and no more edge.
 
 All 13 together: −0.023 R (t −1.7). No star within the table. One row
 was asked about before the table was made, and it is the one that
-stands out: the opening-range break held to the close. It is treated in
-[the ideas log](strategy-search.md), with its weak points.
+stands out: the opening-range break held to the close. It did not hold
+on 2016 to 2023; see [the ideas log](strategy-search.md).
 
 ### What was known at the entry, 5-minute bars
 

@@ -12,6 +12,13 @@ Rule sets keep their own dated names (for example
 `live_paper_v1_2026-12-31`). Those say which rules produced a row; this
 number says which software was running.
 
+## 2.3.1
+
+- The opening-range break on 15-minute bars is no longer under watch. It
+  was tested on 2016 to 2023 under a rule written down beforehand and
+  was not confirmed. Its entries are still recorded.
+- `docs/strategy-search.md`: ideas 23 and 24.
+
 ## 2.3.0
 
 - The module ledger follows every setup on 1-minute and 15-minute bars
