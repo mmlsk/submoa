@@ -52,7 +52,11 @@ modify in place.
    `iv_skew_history` — Tier-1 measurement, definitions
    `premium_r_tier1_v3_2026-12-30` /
    `nearest_skew_v1_2026-12-30`) and renders as unknown, not
-   zero, when no timely snapshot exists. Prior-session data is
+   zero, when no timely snapshot exists. From its start session
+   (`solved_iv_v1_2027-01-04`) each snapshot also records the IV
+   solved from the option's mid on two labelled clocks (trading
+   minutes and calendar), and `premium_r_solved_iv` sits in its own
+   column, never pooled with premium R. Prior-session data is
    never labelled live.
 7. **Free data, labelled substitutions.** Prefer free sources.
    Respect rate limits; stop on 429/quota responses rather than

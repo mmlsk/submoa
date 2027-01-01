@@ -269,6 +269,35 @@ beside — never instead of — underlying R. Recording starts 2026-12-28;
 earlier signals stay NULL (not recorded, never reclassified). Neither
 feature changes signal generation, thresholds or shadows A–H.
 
+**Solved implied volatility (approved 2027-01-01).** Yahoo's IV field is
+about 5% on the ETFs' short-dated contracts where the market implied
+27–37%, so the headline premium R is unusable for SPY, QQQ and IWM. From
+`premium_r.SOLVED_IV_START_DATE` (the first session after the merge, the
+owner's decision; definition `solved_iv_v1_2027-01-04`) each snapshot
+with a picked contract also stores the volatility solved back from the
+option's own price: bisection on `bs_price` between 0.1% and 500%, at the
+mid of bid and ask, only when both are above zero and not crossed. There
+is no fallback to the last trade. Too cheap for any volatility (below
+intrinsic included) records `below_floor`; too dear records
+`above_ceiling`; under 15 regular-session minutes left records unknown.
+The value is stored under two clocks, each named on the row:
+
+- `solved_iv_trading`: regular-session minutes to the expiry-day close
+  over 252 × 390. It counts nights and weekends as zero, so a value for a
+  contract expiring tomorrow or after a weekend is overstated by it, as the
+  calendar clock understates it. No overnight weight is assumed.
+- `solved_iv_calendar`: time to 16:00 on expiry day over 365 days, the
+  clock the headline uses.
+
+Neither is on the scale of VIX or of Yahoo's field, and the two must not
+be pooled. The bid and ask are also solved, as a range. The option's last
+trade time and the spot's quote time are stored separately when Yahoo
+gives them; Yahoo gives no time for the bid and ask, and its option quotes
+lag. At outcome `premium_r_solved_iv` uses the headline's model with the
+exit valued at the trading-clock value on the trading clock. It is an
+annotation in its own column: it never replaces or pools with
+`premium_r`, and earlier rows stay empty.
+
 **Provenance / terms manifest (2026-12-26).** Desk2Quant-audit step 2:
 `provenance.py` holds a source registry (endpoint template — never
 credentials — terms/redistribution handling, vintage/no-lookahead rule,
