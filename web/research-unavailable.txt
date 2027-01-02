@@ -1,0 +1,4 @@
+Offline fixture unavailable
+
+The synthetic research preview could not load. No live quotes or orders
+are available here. Stop the preview and check the local fixture files.
