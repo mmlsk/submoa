@@ -1,0 +1,334 @@
+{
+  "benchmarks": "Primary per ID. Same capital, execution and constraints, independent path. Also idle USD zero, SPY adjusted-close total return since preceding 2017 close (descriptive fractional frictionless holding), timing placebo, and C09: earliest eligible CALL of 31-calendar-day canonical SPY/QQQ 5m scanner daily, SPY first ties, +65s readiness, one 5m delay, original absolute stop/TP1 if still bracketed, close-15m time cut, .47 capital cap, same fees. Log shorts as not borrowable. C09 is not a replication of the option book. Original FVG kit and new Pine reference QA only.",
+  "common": "Common settings are part of every ID unless more restrictive. Calendar in calendar_us.py pinned. No alternative parameters, reranking by outcomes, hold crossing calendar folds or unrecorded trial.",
+  "costs": "Smart USD per side 2 + .02*qty. Additional sale reserve 0.30 bp plus .0002 per share. Half spread SPY/QQQ 0.50 bp, others 1.50 bp. Slippage each side 0.50/1 bp respectively. Impact 5 bp times sqrt(q/decision volume), same formula at exit, assume no price improvement. Cost floor per side = half 2 bp SPY/QQQ or 5 bp PIT40 or 10 bp other, minimum half 20 bp if under $5. Add only shortfall above all-in same-side charges. Prices are print proxies, friction charged once. Personal taxes, W8 status and actual fills not known.",
+  "coverage": "Entry and exit each >=95% of all otherwise eligible option opportunities, joint >=95%; no observed chains means denominator unknown, not zero observations counted as negative. Reject systematic date/leg/side gaps. Stocks require >=99% paired scheduled input bars across registered days, >=95% intended entry prints and no unpriced final exits or systematic breaks. Known gaps flagged not removed.",
+  "execution": "Bar start distinct from close. Decision bar closes at cut; observed +60s, order ready +65s. First full executable grid open after arrival, one entire bar after decision. Day limit collar 1% above confirmed close (include modeled buy impact). No chasing if missing or above. Protective stop at raw open times (1-stop), full size; no target other than C09. Stop-first ties; gaps at next executable open; time cut pre-scheduled, next print if missing. Missing overnight marks carry last with warning. Unrecoverable exit charged full loss at fold boundary and run invalid. Unexpected unsupported actions invalidate, no sale before gap. Spin-off rights valued at zero lower bound and flagged. No fractional carry: discard fractional entitlement at zero, flag. Cash dividends recognize 70% net on ex-date; not deployable before known pay, unknown pay dates reserved. FX zero pre-funded USD, financing zero no credit, USD idle yield 0. No personal tax calculation.",
+  "folds": "Annual out-of-time 2018..2023. S03 train 2016 through prior year with 1 day censor, expanding. No coefficients or labels fitted in fixed S01/S02/S04; PIT40 refreshed annually. Past trailing inputs only, final fully pre-decision day embargoed. Reset stock histories in January. No overlapping training labels. Same account carries across years, flat over year-end.",
+  "gates": {
+    "annual_excess": "252 mean daily strategy minus benchmark >=.05",
+    "development": "positive paired mean 2018\u201319 AND 2020\u201323, HAC t>=3, Holm p<=.05, eligible and intact",
+    "dispositions": "INVALID for corrupted evidence; DATA_BLOCKED for absent inputs; REJECTED for loss, nonpositive paired mean or economically decisive failure (upper CI below hurdle); INCONCLUSIVE for positive unresolved evidence without all gates. DEV_ONLY only all gates. PAPER_CANDIDATE only all stages. Signal screen reported separately from broker fit. No strategy approved from this run automatically.",
+    "drawdown": "absolute <=.15 including original capital",
+    "net": "terminal equity > initial",
+    "sharpe": "net over idle >=1",
+    "stress": "base after removing top ceil(1% N) excess sessions >0; combined double frictions, one bar later planned entries and timed exits, then independently drop best two combined excess sessions >0. Standing protective stops remain live. Fix baseline comparator for cost/latency penalty. Also individual scenarios including extra 3% adverse gap through every triggered stop. No stress re-optimization.",
+    "validation": "at most one preconsumed ticket if all DEV requirements pass, positive excess, HAC t>=2 and 95% lower bound >0, repeat economics and robustness. No B release. No fallback. Rank lower bound desc, turnover asc, ID asc."
+  },
+  "input_manifest": "618d0bc7d6887bacfd1509524548f61dc08113d548604ff7021bc23ce3acba1d",
+  "locked_at": "2027-01-01T23:14:35.621419+01:00",
+  "main": "3a96360c40b4391c0d60ae704ec5a3d63271c3fb",
+  "options": "Listed standard USD multiplier 100 only. Point-in-time expirations within inclusive DTE nearest ideal then earlier. Nearest strike to prescribed spot ratio then lower strike then contract ID. No search after failed quote. Distinct ordered verticals, positive defined risk. Prior close OI >=100, same-time firm NBBO positive uncrossed, displayed >=1 per leg and quantity, spread <=10% mid and <=.20, interleg skew <=1 second. Quotes must be at/after readiness, not future. Atomic complex fill required. Buy ask +.01, sell bid -.01, .65 per contract per leg each way plus .05 reserve each way. Full debit or widest wing less credit plus charges, no reusable premium; require separately funded physical delivery permission and no uncovered short. Hard exit 45 min before earliest applicable exchange/broker cutoff; 0DTE requires explicit zoned written cutoff or reject. No single-name positions through earnings, ex-dividend, first assignment exposure or uncertain calendar. No actual chain = no claim. Native cash unhedged, no borrowed delta hedge, compare mechanical same structure, attribute Greeks only if quote inputs. Combined stress doubles spread, slip, impact, fees and reserves once. No-leg fills only, maximum defined loss for missing exits plus assignment shortfall if any, invalidate unfunded obligations.",
+  "sizing": "USD 25000 initial, repeat USD 10000 not for selection. Same cash book for all slots per ID. T+2 proceeds, exchange session clock. One position per name, no re-entry per decision, maximum one except S04 two simultaneous slots. One correlated group. No fresh entries at -2% intraday. Max planned risk 1% equity/slot, 2% group, 4% total. Whole shares floored by capital, settled cash, stop loss plus doubled modeled round-trip frictions at collar. Reserve pre-entry. Cap to 0.5% of last observed decision-bar volume (partial; no minimum round-up); no use of execution-bar volume. Full-size market liquidation stressed separately. No pooling cells.",
+  "source_sha256": {
+    "acquire.py": "b0708d7fafc024f1884686ae96b0486134c4326709c0423ad72887dc1326354d",
+    "actions.py": "06f123b0552630478bb476d4437c3e0007a72633819a3a20717669afb5dae8a8",
+    "calendar_us.py": "49539a32f2c63c3ae8b5db0ad640f0e590814e6d949b9ba1d727042e9a8376e3",
+    "catalog.py": "c85e6a15c899a9fb4ecc22381073dcb8e8fddbf462ec7f1b361763e38ac7b0de",
+    "fence.py": "15b2f16411950749485a5e62c81af26b7294ed7d63861702c4be886cfd6f4574",
+    "logs/baseline.log": "18428e48cdc7bd4ad54d121ff10a6ba681a24259eb1a5fa579968ae3549fd3a0",
+    "logs/clean-export.sha256": "9d0db158ffc5d87d6cc1fa8c814e8f166e139db1576deaeb9c5a2ccdf260b037",
+    "pine/SubMOA-FVG-Trend-Control-v6.pine": "88d38d98941dc28d066ef8f715b4ddd988ec62cd17facae279b7dd3c1fc09de5",
+    "pine/check.mjs": "df6fdf304092419d494d5261b5072de6d21321c12d6de09f0c577ef87bb5e0a3",
+    "pine/fixtures.py": "b570acb23029166f3fe4aab4ad920ab0f0851704572f5c900ae5a97b3d76190b",
+    "register/baseline.md": "82e4f389491481d8fcfd54be23a04cf266e7e9f556521d60da4c653acd186c87",
+    "register/ideas.md": "f5a6727c92bcfbeff9da90296ff9bb19fb4bcfa5a82c68417521996ba5a64a0f",
+    "register/inputs.json": "8907c090e61b0a9b0c34759bbd02acbbd920026e60bc4acfd7913e16ea7961af",
+    "register/quality.json": "8341665b925bf6671006ad4f0df2f2bef83fecf547069b42ec08ef07e9284434",
+    "seal.py": "7d3794f1498e298216da55b06b181ad93963ba03a568485b4952bf0ad9744c2f",
+    "tape.py": "4b4011ee89d93761ea9844c65d47e51484a2fdeed7a906b694dd4b26fb9e7389",
+    "tree/module_ledger.py": "bffab217b732446a2ad2926b11e274acfa81ed439fd35b8546d4536c872cceae",
+    "tree/regime.py": "514b3915767a62484337a94d38efceabd58fc8ec2ccd19d01a0665f8975305fc",
+    "tree/research_signals.py": "9029b7412e3198a2cd6861494c5955f3c6347d92922bf977c6ae3c5279f49318",
+    "tree/scanner.py": "d53659998f1aaca7cb072b1949c5f3275a49f2e9df964c240a3377267d8307db"
+  },
+  "statistics": {
+    "HAC": "Newey-West Bartlett weights, centered population covariances; SE sqrt(LRV/n); normal positive tail",
+    "block": 21,
+    "bootstrap": "overlapping noncircular moving blocks, common draws across portfolios, uniform starts; truncate final block; percentile 2.5/97.5%. p=(1+# resampled deviations >= estimate)/(B+1); use worse of bootstrap and HAC p.",
+    "family": "Holm one-sided over all 10 including six unrun options at p=1. Controls never eligible. No subgroup rescues.",
+    "lags": 20,
+    "min_inference": "60 active sessions and 30 distinct occupied 21-session blocks, nondegenerate LRV; flag insufficiency. HAC and MBB are asymptotic. No promotion on systemic gaps.",
+    "n_eff": "N * variance / HAC long-run variance, capped at N. Also report count of occupied nonoverlapping 21-session blocks; not a claim of independence.",
+    "null": "mean of paired daily net excess <= 0. Long direction only.",
+    "plan_lrv_sd": 0.003,
+    "plan_mde": 0.07476386055289681,
+    "power": "80% MDE in annual return = 252*(3+Phi^-1(.8))*HAC_SE; threshold 3 dominates Holm first step for 10 at .05. Approximate point-mean power, not joint hurdle power.",
+    "reps": 10000,
+    "seed": 130127,
+    "sessions": 1509,
+    "unit": "session including idle, all symbols and legs jointly"
+  },
+  "study": "SubMOA B01 | one batch | paper research only",
+  "trials": [
+    {
+      "cap": 0.47,
+      "clock": "14:30 to 15:00 same day",
+      "contract": "whole cash shares, no borrow",
+      "decision_minute": 855,
+      "direction": "LONG",
+      "eligibility": "development",
+      "execution": "SIP prints plus assumed costs",
+      "id": "S01",
+      "kind": "shares",
+      "minutes": 15,
+      "name": "Clock recurrence",
+      "placebo": "Both scheduled times +30m.",
+      "primary": "Highest prior liquidity among screened names, same opportunity and slots.",
+      "signal": "14:15, full sessions only. For each of 20 prior calendar sessions t-21..t-2, 14:30 open to close of 14:45 bar minus median of at least 30 names. Average at least 18 observed residuals per name. Buy largest at >=10 bp.",
+      "stop": 0.0125,
+      "universe": "PIT40"
+    },
+    {
+      "cap": 0.47,
+      "clock": "14:15 to 15:15 same day",
+      "contract": "whole cash shares, no borrow",
+      "decision_minute": 840,
+      "direction": "LONG",
+      "eligibility": "development",
+      "execution": "SIP prints plus assumed costs",
+      "id": "S02",
+      "kind": "shares",
+      "minutes": 15,
+      "name": "Afternoon liquidity",
+      "placebo": "Both scheduled times +30m.",
+      "primary": "Highest prior liquidity among screened names, same opportunity and slots.",
+      "signal": "14:00, full sessions only. Most negative 13:30 open to 14:00 close minus cross median, <= -150 bp and sum of c*v over two bars >=2x median same window t-21..t-2 (>=18 valid).",
+      "stop": 0.015,
+      "universe": "PIT40"
+    },
+    {
+      "cap": 0.47,
+      "clock": "10:05 to close minus 15 minutes, same day",
+      "contract": "whole cash shares, no borrow",
+      "decision_minute": 600,
+      "direction": "LONG",
+      "eligibility": "conditional only",
+      "execution": "SIP prints plus assumed costs",
+      "id": "S03",
+      "kind": "shares",
+      "minutes": 5,
+      "name": "Target-weight flow",
+      "placebo": "Entry +60m, exit unchanged.",
+      "primary": "Same-clock long SPY in every qualifying last-four session, independent of relative return. Conditional non-investable for EU retail: no ticket.",
+      "signal": "10:00, last four scheduled sessions of each month. SPY minus TLT 20-session simple price change (last RTH 5m closes, t-22..t-2), at or below expanding prior calendar years Q25, nearest rank; omit final training day. No intra-year refits.",
+      "stop": 0.0125,
+      "universe": "SPY with TLT information only"
+    },
+    {
+      "cap": 0.22,
+      "clock": "10:15 to close minus 45 minutes on 15th session inclusive; split-adjust bracket and quantity.",
+      "contract": "whole cash shares, no borrow",
+      "decision_minute": 600,
+      "direction": "LONG",
+      "eligibility": "development",
+      "execution": "SIP prints plus assumed costs",
+      "id": "S04",
+      "kind": "shares",
+      "minutes": 15,
+      "name": "Gradual information",
+      "placebo": "Move both clocks one session later, no repicking.",
+      "primary": "Top same number by cumulative return alone at same times, no path rerank.",
+      "signal": "10:00 ordinal 65 (zero-based) of each calendar year, then every 16 sessions if day +15 in same year. 60 daily close changes ending t-2, splitting shares and adding ex-date gross cash distributions. Rank strictly positive compound paths, retain top ten; take up to two largest counts of positive minus negative days, ties by return then symbol.",
+      "stop": 0.045,
+      "universe": "PIT40"
+    },
+    {
+      "clock": "same session; earlier of underlying cut or broker/exchange cut minus 45 min",
+      "dte": [
+        0,
+        0
+      ],
+      "eligibility": "DATA_BLOCKED",
+      "id": "O00",
+      "ideal": 0,
+      "invalid": "No development quote/listing tape. Do not substitute a model.",
+      "kind": "option",
+      "legs": [
+        [
+          "C",
+          1,
+          1.0
+        ]
+      ],
+      "max_quote_age_s": 1,
+      "name": "long call",
+      "parent": "S03",
+      "primary": "same-signal risk-matched shares, full and intersection sets",
+      "signal": "Fixed parent S03, same directions, risk limit, observation and planned fill as shares.",
+      "universe": "same as S03"
+    },
+    {
+      "clock": "same session as S03, at least 45 min before any cutoff",
+      "dte": [
+        1,
+        7
+      ],
+      "eligibility": "DATA_BLOCKED",
+      "id": "O03",
+      "ideal": 5,
+      "invalid": "No development quote/listing tape. Do not substitute a model.",
+      "kind": "option",
+      "legs": [
+        [
+          "C",
+          1,
+          1.0
+        ],
+        [
+          "C",
+          -1,
+          1.01
+        ]
+      ],
+      "max_quote_age_s": 2,
+      "name": "bull call debit",
+      "parent": "S03",
+      "primary": "same-signal risk-matched shares, full and intersection sets",
+      "signal": "Fixed parent S03, same directions, risk limit, observation and planned fill as shares.",
+      "universe": "same as S03"
+    },
+    {
+      "clock": "S01 time or underlying stop",
+      "dte": [
+        8,
+        21
+      ],
+      "eligibility": "DATA_BLOCKED",
+      "id": "O14",
+      "ideal": 14,
+      "invalid": "No development quote/listing tape. Do not substitute a model.",
+      "kind": "option",
+      "legs": [
+        [
+          "C",
+          1,
+          1.0
+        ]
+      ],
+      "max_quote_age_s": 2,
+      "name": "long call",
+      "parent": "S01",
+      "primary": "same-signal risk-matched shares, full and intersection sets",
+      "signal": "Fixed parent S01, same directions, risk limit, observation and planned fill as shares.",
+      "universe": "same as S01"
+    },
+    {
+      "clock": "10:05 ET; five sessions incl entry, close minus 60 minutes; 50% of defined loss mark stop",
+      "dte": [
+        22,
+        45
+      ],
+      "eligibility": "DATA_BLOCKED",
+      "id": "O30",
+      "ideal": 30,
+      "invalid": "No development quote/listing tape. Do not substitute a model.",
+      "kind": "option",
+      "legs": [
+        [
+          "P",
+          1,
+          0.97
+        ],
+        [
+          "P",
+          -1,
+          0.98
+        ],
+        [
+          "C",
+          -1,
+          1.02
+        ],
+        [
+          "C",
+          1,
+          1.03
+        ]
+      ],
+      "max_quote_age_s": 3,
+      "name": "credit condor",
+      "parent": "native",
+      "primary": "same structure on schedule regardless of spread signal",
+      "signal": "10:00 ET, first session of month, once, flat only. Implied variance from same-expiry contemporaneous ATM call/put IV mean squared minus 252 x sample variance of 20 log returns through t-2. Above +0.02",
+      "universe": "SPY"
+    },
+    {
+      "clock": "match S04, 15 sessions inclusive",
+      "dte": [
+        46,
+        90
+      ],
+      "eligibility": "DATA_BLOCKED",
+      "id": "O60",
+      "ideal": 60,
+      "invalid": "No development quote/listing tape. Do not substitute a model.",
+      "kind": "option",
+      "legs": [
+        [
+          "C",
+          1,
+          0.99
+        ],
+        [
+          "C",
+          -1,
+          1.03
+        ]
+      ],
+      "max_quote_age_s": 3,
+      "name": "bull call debit",
+      "parent": "S04",
+      "primary": "same-signal risk-matched shares, full and intersection sets",
+      "signal": "Fixed parent S04, same directions, risk limit, observation and planned fill as shares.",
+      "universe": "same as S04"
+    },
+    {
+      "clock": "10:05 ET; 42 trading sessions inclusive; close minus 60 min; 50% debit loss mark stop",
+      "dte": [
+        91,
+        180
+      ],
+      "eligibility": "DATA_BLOCKED",
+      "id": "O120",
+      "ideal": 120,
+      "invalid": "No development quote/listing tape. Do not substitute a model.",
+      "kind": "option",
+      "legs": [
+        [
+          "P",
+          1,
+          1.0
+        ],
+        [
+          "P",
+          -1,
+          0.95
+        ]
+      ],
+      "max_quote_age_s": 5,
+      "name": "bear put debit",
+      "parent": "native",
+      "primary": "same structure on schedule regardless of spread signal",
+      "signal": "10:00 ET, first session of month, once, flat only. Implied variance from same-expiry contemporaneous ATM call/put IV mean squared minus 252 x sample variance of 20 log returns through t-2. Below -0.02",
+      "universe": "SPY"
+    }
+  ],
+  "universe": "Top 40 in each vetted prior-Q4 list of historical S&P constituents, no fill-ins. No present-day survival condition. Require 30 comparable names for rankings; ties lexicographic except S04 first uses total return. Confirm 09:30 and last completed bar. Verified prior raw price units; no fills from proxies. All intraday clocks New York. Skip incomplete decisions. Short, uncovered and unsupported exercised shares blocked.",
+  "version": "submoa_laboratory_v1_2027-01-01",
+  "windows": {
+    "A_DENIED": [
+      "2024-02-05",
+      "2025-05-30"
+    ],
+    "DEV": [
+      "2016-02-01",
+      "2023-12-29"
+    ],
+    "calibration": [
+      "2016-02-01",
+      "2017-12-29"
+    ],
+    "everything_else": "deny, including pre-DEV, gap, B, C, all proxies and warmups"
+  }
+}

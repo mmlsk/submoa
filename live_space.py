@@ -157,6 +157,7 @@ class Space:
                  vix_from=live_paper.fetch_vix):
         os.makedirs(home, exist_ok=True)
         self.home = home
+        self.research = None  # Injected only by the offline fixture.
         self.ledger = os.path.join(home, "ledger.db")
         self.paper = os.path.join(home, "paper.db")
         self.modules = os.path.join(home, "modules.db")
@@ -453,6 +454,17 @@ class Space:
                                **live_paper.report(self.ledger,
                                                    self.paper),
                                **self.page_data(now, bool(symbols))})
+        # Record first. A failed or missing input must not reuse stale bars.
+        if symbols and getattr(self.research, "fixture_preview", False) is True:
+            try:
+                expected = last_bar(now)
+                self.research.offer(
+                    {s: expected if s not in scanned["errors"]
+                     and self.newest.get(s) == expected else None
+                     for s in symbols}, now)
+            except Exception as exc:
+                print(f"research unknown: {type(exc).__name__}",
+                      file=sys.stderr, flush=True)
         return {"scan": scanned, "paper": passed}
 
 

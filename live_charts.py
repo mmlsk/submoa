@@ -191,6 +191,11 @@ class QuoteTape:
         return bool(rows and now < datetime.fromisoformat(rows[0]["value"]))
 
     def read(self):
+        # A fixture must never trigger the public quote client, even if
+        # the optional research page failed to initialize.
+        lab = getattr(self.space, "research", None)
+        if getattr(lab, "fixture_preview", False) is True:
+            return lab.read()
         with self.lock:
             now = self.space.clock()
             if not regular(now):

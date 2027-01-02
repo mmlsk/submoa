@@ -1,0 +1,164 @@
+//@version=6
+// SubMOA | path setup, QA v1.0. UNPROVEN. No portfolio ranking or trading integration.
+// Complete, standard 15m USD RTH candles, entire NY calendar years from 2018-23.
+// No corporate actions in the comparison interval. The calendar does NOT bound
+// the chart download. Never open an unrestricted chart for this study.
+// The positive own path is only a necessary condition for S04. The day balance
+// is a feature, not a new threshold. No cross-section or account verdict in Pine.
+strategy("SubMOA | UNPROVEN path setup | 15m", shorttitle="Path QA", overlay=true,
+     initial_capital=25000, currency=currency.USD, margin_long=100, margin_short=100,
+     default_qty_type=strategy.fixed, default_qty_value=25, pyramiding=0,
+     commission_type=strategy.commission.cash_per_order, commission_value=2.50,
+     slippage=6, process_orders_on_close=false, calc_on_order_fills=false,
+     calc_on_every_tick=false, max_bars_back=100)
+
+const string TZ = "America/New_York"
+const string DEF = "submoa_path_setup_v1"
+const int STEP = 900000
+const int QTY = 25
+bool standard = chart.is_standard and timeframe.isminutes and timeframe.multiplier == 15
+bool asset = syminfo.type == "stock" and syminfo.timezone == TZ and syminfo.currency == "USD"
+if barstate.isfirst and not (standard and asset and syminfo.session == session.regular and syminfo.mintick == 0.01)
+    runtime.error("Use standard 15-minute regular NY USD share candles with a one-cent tick.")
+
+// Explicit calendar, including the December 2018 unscheduled closure.
+var array<int> starts = array.from(20180102, 20190102, 20200102, 20210104, 20220103, 20230103)
+var array<int> lengths = array.from(251, 252, 253, 252, 251, 250)
+var array<int> holidays = array.from(20180101, 20180115, 20180219, 20180330, 20180528, 20180704, 20180903, 20181122, 20181205, 20181225,
+     20190101, 20190121, 20190218, 20190419, 20190527, 20190704, 20190902, 20191128, 20191225,
+     20200101, 20200120, 20200217, 20200410, 20200525, 20200703, 20200907, 20201126, 20201225,
+     20210101, 20210118, 20210215, 20210402, 20210531, 20210705, 20210906, 20211125, 20211224,
+     20220117, 20220221, 20220415, 20220530, 20220620, 20220704, 20220905, 20221124, 20221226,
+     20230102, 20230116, 20230220, 20230407, 20230529, 20230619, 20230704, 20230904, 20231123, 20231225)
+var array<int> shortDays = array.from(20180703, 20181123, 20181224, 20190703, 20191129, 20191224,
+     20201127, 20201224, 20211126, 20221125, 20230703, 20231124)
+int yr = year(time, TZ)
+int mo = month(time, TZ)
+int dy = dayofmonth(time, TZ)
+int key = yr * 10000 + mo * 100 + dy
+int minuteET = hour(time, TZ) * 60 + minute(time, TZ)
+bool dev = key >= 20180102 and key <= 20231229
+bool accept = dev and barstate.isconfirmed
+bool early = array.includes(shortDays, key)
+int endAt = timestamp(TZ, yr, mo, dy, early ? 13 : 16, 0)
+var int lastDay = 0
+var int lastYear = 0
+var int lastEnd = 0
+var int lastTime = 0
+var int ordinal = -1
+var array<float> closes = array.new_float(0)
+var float prev = na
+var float atr = na
+var int armAt = 0
+var int cutOrdinal = -1
+var int ticks = 0
+int raw = 0
+int submit = 0
+int clockExit = 0
+float trailing = na
+float signedDays = na
+float showATR = na
+if accept
+    if not session.ismarket or minuteET < 570 or time_close > endAt or time_close - time != STEP or minuteET % 15 != 0
+        runtime.error("Unexpected session, early close or incomplete 15-minute candle.")
+    if key != lastDay
+        if minuteET != 570 or (lastDay != 0 and lastTime != lastEnd) or key <= lastDay
+            runtime.error("Missing session boundary. Discard run.")
+        if lastYear != yr
+            if not array.includes(starts, key) or strategy.position_size != 0 or armAt != 0
+                runtime.error("First session of each year required; no open carry.")
+            if lastYear != 0 and (yr != lastYear + 1 or ordinal + 1 != array.get(lengths, lastYear - 2018))
+                runtime.error("Missing session at year boundary.")
+            array.clear(closes)
+            ordinal := 0
+            prev := na
+            atr := na
+        else
+            // From the prior 13:00/16:00, step by UTC days. DST cannot
+            // change the local date of an afternoon timestamp.
+            int expected = 0
+            for i = 1 to 5
+                int probe = lastEnd + i * 86400000
+                int candidate = year(probe, TZ) * 10000 + month(probe, TZ) * 100 + dayofmonth(probe, TZ)
+                int dow = dayofweek(probe, TZ)
+                if expected == 0 and dow != dayofweek.saturday and dow != dayofweek.sunday and not array.includes(holidays, candidate)
+                    expected := candidate
+            if key != expected
+                runtime.error("Missing session or non-trading day.")
+            ordinal += 1
+        lastYear := yr
+        lastDay := key
+        lastEnd := endAt
+    else if time != lastTime
+        runtime.error("Missing or duplicated intraday candle.")
+    lastTime := time_close
+    float tr = na(prev) ? high - low : math.max(high - low, math.abs(high - prev), math.abs(low - prev))
+    atr := na(atr) ? tr : (13.0 * atr + tr) / 14.0
+    showATR := atr
+    prev := close
+
+    int sessions = array.get(lengths, yr - 2018)
+    bool slot = ordinal >= 65 and (ordinal - 65) % 16 == 0 and ordinal + 15 < sessions
+    if minuteET == 585 and slot
+        // At 10:00 the array ends at t-1. Element 61 is deliberately unused.
+        if array.size(closes) != 62
+            runtime.error("Insufficient prior daily closes.")
+        trailing := array.get(closes, 60) / array.get(closes, 0) - 1.0
+        int balance = 0
+        for j = 1 to 60
+            float diff = array.get(closes, j) - array.get(closes, j - 1)
+            balance += diff > 0 ? 1 : diff < 0 ? -1 : 0
+        signedDays := balance
+        raw := trailing > 0 ? 1 : 0
+        // Fixed quantity makes the illustrative Smart ticket exact. Restrict
+        // emulator size, cap and tick cost range. No real borrow or cash ledger.
+        int dist = math.max(1, int(math.round(0.045 * close / syminfo.mintick)))
+        float stressed = QTY * dist * syminfo.mintick + 4.0 * (2.50 + QTY * 0.06)
+        bool lotOK = close >= 5 and close <= 180 and volume >= 5000 and QTY * close * 1.01 + 8 <= strategy.equity * 0.22
+        if raw == 1 and lotOK and stressed <= 0.01 * strategy.equity and strategy.position_size == 0
+            armAt := time_close + STEP
+            ticks := dist
+            cutOrdinal := ordinal + 14
+            string sym = syminfo.prefix + ":" + syminfo.ticker
+            string id = DEF + "/dev/" + sym + "/15/" + str.tostring(time) + "/LONG"
+            string msg = '{"schema":"submoa.research.v1","event":"SETUP","id":"' + id + '","definition":"' + DEF + '"'
+            msg += ',"symbol":"' + sym + '","bias":"LONG","timeframe_min":15,"stage":"dev_qa","simulation_only":true'
+            msg += ',"bar_start_ms":' + str.tostring(time) + ',"decision_ms":' + str.tostring(time_close)
+            msg += ',"intended_ms":' + str.tostring(armAt) + ',"risk_ticks":' + str.tostring(ticks)
+            msg += ',"balance":' + str.tostring(balance) + ',"portfolio_ranked":false}'
+            alert(msg, alert.freq_once_per_bar_close)
+    // One complete latency bar. This order has no fill at the observed 10:00
+    // close. Loss is fixed in ticks relative to the next actual emulator fill.
+    if armAt != 0 and time_close == armAt
+        submit := 1
+        strategy.entry("Long", strategy.long, qty=QTY, disable_alert=true)
+        strategy.exit("Protect", from_entry="Long", loss=ticks, qty_percent=100, disable_alert=true)
+        armAt := 0
+    if ordinal == cutOrdinal and time_close == endAt - 3 * STEP and strategy.position_size > 0
+        clockExit := 1
+        strategy.close("Long", comment="Session 15", disable_alert=true)
+    if time_close == endAt
+        array.push(closes, close)
+        if array.size(closes) > 62
+            array.shift(closes)
+        if armAt != 0 or (ordinal >= cutOrdinal and strategy.position_size != 0)
+            runtime.error("Unresolved submission or exit. Discard run.")
+if not dev and (strategy.position_size != 0 or armAt != 0)
+    runtime.error("Open risk at boundary. Discard run.")
+
+float lineStop = accept and strategy.position_size > 0 ? strategy.position_avg_price - ticks * syminfo.mintick : na
+plot(lineStop, "Protected level", color=#B3394B, linewidth=2, style=plot.style_linebr)
+plotshape(raw == 1, "Single-name setup only", shape.triangleup, location.belowbar, color=#028477, size=size.small)
+plotshape(submit == 1, "Simulation submitted", shape.circle, location.belowbar, color=#285FA5, size=size.tiny)
+plotshape(clockExit == 1, "Scheduled close", shape.diamond, location.abovebar, color=#CA760F, size=size.tiny)
+plot(accept ? raw : na, "Path setup", display=display.data_window)
+plot(accept ? submit : na, "Submission", display=display.data_window)
+plot(accept ? clockExit : na, "Timed close", display=display.data_window)
+plot(trailing, "Lagged price return", display=display.data_window)
+plot(signedDays, "Up minus down", display=display.data_window)
+plot(showATR, "ATR diagnostic", display=display.data_window)
+plot(submit == 1 ? ticks : na, "Protection ticks", display=display.data_window)
+var table panel = table.new(position.top_right, 1, 2)
+if barstate.islast
+    table.cell(panel, 0, 0, "UNPROVEN  /  SETUP ONLY", bgcolor=#1E3B52, text_color=color.white, text_size=size.small)
+    table.cell(panel, 0, 1, dev ? "15m  |  No ranking or options" : "Outside DEV  |  inactive", bgcolor=#475B69, text_color=color.white, text_size=size.small)

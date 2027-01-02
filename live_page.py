@@ -227,6 +227,17 @@ def files(space):
                ("/mark.svg", "image/svg+xml"),
                *((f"/barlow-{weight}.woff2", "font/woff2")
                  for weight in (400, 500, 600)))}
+    # Only the fixture replaces the page. The normal JSON endpoints below
+    # keep their own files, including the independent insider ledger.
+    lab = getattr(space, "research", None)
+    if getattr(lab, "fixture_preview", False) is True:
+        try:
+            web.update(lab.routes(WEB))
+        except Exception as exc:
+            # Never present synthetic prices on an unlabelled live page.
+            web["/"] = (os.path.join(WEB, "research-unavailable.txt"),
+                        "text/plain; charset=utf-8")
+            print(f"research unknown: {type(exc).__name__}")
     return {"/": (os.path.join(WEB, "index.html"),
                   "text/html; charset=utf-8"), **web,
             "/submoa.pine": (os.path.join(lf.HERE, "sniper_rebuild.pine"),

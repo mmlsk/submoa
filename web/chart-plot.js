@@ -212,6 +212,13 @@ function drawSession(v) {
       + arrow(px, py, dir, `fill="${solid ? color : graphite}" stroke="${color}" stroke-width="${current ? 1.8 : 1}"`) + "</g>";
   }
 
+  // Optional, fixture-only ink. Never changes the price scale or the event list.
+  if (window.submoaLab && document.body.classList.contains("fixture")) {
+    try {
+      marker += window.submoaLab.layer({ symbol: selected, date: frame.date,
+        x, y, top, bottom, width, start, end, small });
+    } catch { window.submoaLab.unavailable("Layer unavailable"); }
+  }
   tags.sort((a, b) => a.pos - b.pos);
   const pitch = small ? 18 : 20;
   tags.forEach((t, i) => { t.pos = Math.max(t.pos, i ? tags[i - 1].pos + pitch : top); });
